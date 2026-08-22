@@ -1,0 +1,5 @@
+{"timestamp":"2026-01-10T09:00:00.000Z","type":"session_meta","payload":{"id":"codex-session-1","cwd":"C:\\work\\sample-project","model_provider":"openai"}}
+{"timestamp":"2026-01-10T09:01:00.000Z","type":"turn_context","payload":{"cwd":"C:\\work\\sample-project","model":"gpt-5-codex"}}
+{"timestamp":"2026-01-10T09:02:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":100,"output_tokens":20,"cached_input_tokens":10,"total_tokens":130},"total_token_usage":{"input_tokens":100,"output_tokens":20,"cached_input_tokens":10,"total_tokens":130}}}}
+{"timestamp":"2026-01-10T09:05:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":60,"output_tokens":15,"cached_input_tokens":5,"total_tokens":80},"total_token_usage":{"input_tokens":160,"output_tokens":35,"cached_input_tokens":15,"total_tokens":210}}}}
+malformed partial line
