@@ -30,6 +30,17 @@ npm run build
 
 Press `F5` in VS Code to launch an Extension Development Host. Open the Command Palette and run **AI Usage: Open Dashboard**.
 
+## Release
+
+Releases are tag-driven. Update `version` in `package.json`, update `CHANGELOG.md`, commit the change, and push a matching tag:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The [release workflow](.github/workflows/release.yml) runs all checks, verifies that the tag matches `package.json`, builds a `.vsix`, publishes it to the Visual Studio Marketplace, and attaches it to a GitHub Release. Marketplace publishing uses GitHub Actions OIDC by default; configure a trusted publisher policy for the `atxme/AI-Usage` repository and the `Release VSIX` workflow. A `VSCE_PAT` repository secret is supported as a temporary fallback, but OIDC is preferred for long-term automation.
+
 ## Architecture
 
 Provider discovery finds read-only source files. Provider adapters parse their formats into the provider-independent `UsageRecord` model. `UsageService` isolates provider failures and writes a recoverable normalized cache. Analytics aggregates records by period, provider, model, project, and day. The dashboard and Activity Bar summary consume only normalized aggregates and safe session metadata.
@@ -43,4 +54,4 @@ Provider discovery finds read-only source files. Provider adapters parse their f
 
 ## Marketplace configuration
 
-Set the `publisher` and `repository` values in `package.json` before publishing. They intentionally contain placeholders because no final Marketplace publisher was provided.
+The package is configured for the `atxme` Marketplace publisher and the `atxme/AI-Usage` repository. The `atxme` publisher must exist in Visual Studio Marketplace before the release workflow can publish; the one-time trusted publishing policy is described in the release section above.

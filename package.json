@@ -3,11 +3,15 @@
   "displayName": "AI Usage",
   "description": "Local-first usage analytics for AI coding agents.",
   "version": "0.1.0",
-  "publisher": "CONFIGURE_MARKETPLACE_PUBLISHER",
+  "publisher": "atxme",
+  "homepage": "https://github.com/atxme/AI-Usage#readme",
+  "bugs": {
+    "url": "https://github.com/atxme/AI-Usage/issues"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/CONFIGURE_MARKETPLACE_PUBLISHER/ai-usage"
+    "url": "https://github.com/atxme/AI-Usage"
   },
   "engines": {
     "vscode": ">=1.91.0"
@@ -90,12 +94,15 @@
     "format:check": "prettier --check .",
     "test": "vitest run --config vitest.config.mjs",
     "test:watch": "vitest",
-    "package": "npm run build && npx @vscode/vsce package --no-dependencies"
+    "verify": "npm run lint && npm run compile && npm run test && npm run build && npm run format:check",
+    "package": "npm run build && vsce package --no-dependencies",
+    "package:vsix": "npm run build && vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/vscode": "^1.91.0",
     "@eslint/js": "^9.17.0",
+    "@vscode/vsce": "^3.6.0",
     "@typescript-eslint/eslint-plugin": "^8.18.0",
     "@typescript-eslint/parser": "^8.18.0",
     "esbuild": "^0.24.0",

@@ -1,0 +1,77 @@
+name: Release VSIX
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Validate, package, and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate repository
+        run: npm run verify
+
+      - name: Verify tag matches package version
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_version="${GITHUB_REF_NAME#v}"
+          package_version="$(node -p "require('./package.json').version")"
+          if [[ "$tag_version" != "$package_version" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $package_version" >&2
+            exit 1
+          fi
+
+      - name: Package VSIX
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          npx @vscode/vsce package \
+            --no-dependencies \
+            --out "artifacts/ai-usage-${GITHUB_REF_NAME}.vsix"
+
+      - name: Publish to Visual Studio Marketplace
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          package_path="artifacts/ai-usage-${GITHUB_REF_NAME}.vsix"
+          if [[ -n "${VSCE_PAT:-}" ]]; then
+            npx @vscode/vsce publish --packagePath "$package_path" --pat "$VSCE_PAT"
+          else
+            npx @vscode/vsce publish --packagePath "$package_path" --oidc
+          fi
+
+      - name: Create GitHub Release and attach VSIX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" "artifacts/ai-usage-${{ github.ref_name }}.vsix" --repo "${{ github.repository }}" --title "AI Usage ${{ github.ref_name }}" --generate-notes
