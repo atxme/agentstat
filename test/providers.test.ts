@@ -12,7 +12,7 @@ describe("provider parsers", () => {
       provider: "codex",
       sessionId: "codex-session-1",
       model: "gpt-5-codex",
-      project: "C:\\work\\sample-project",
+      project: "sample-project",
       tokens: { input: 160, output: 35, cached: 15, total: 210 },
       requestCount: 2,
       durationMs: 300000,
