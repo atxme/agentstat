@@ -1,4 +1,5 @@
-import { knownTokenTotal, type ProviderStatus, type UsageRecord } from "../../domain/usage";
+import { knownTokenTotal, type UsageRecord } from "../../domain/usage";
+import type { ProviderStatus } from "../../providers/provider";
 
 export type UsagePeriod = "today" | "7d" | "30d" | "all";
 
@@ -74,6 +75,7 @@ export function summarize(
   period: UsagePeriod,
   now = new Date(),
 ): AnalyticsSummary {
+  const providerNames = new Map(statuses.map((status) => [status.id, status.displayName]));
   const start = periodStart(period, now);
   const filtered = records
     .filter((record) => {
@@ -102,9 +104,7 @@ export function summarize(
       ? requestCounts.reduce((sum, value) => sum + (value ?? 0), 0)
       : undefined,
     providerCount: new Set(filtered.map((record) => record.provider)).size,
-    providers: grouped(filtered, (record) =>
-      record.provider === "codex" ? "Codex" : "Claude Code",
-    ),
+    providers: grouped(filtered, (record) => providerNames.get(record.provider) ?? record.provider),
     models: grouped(filtered, (record) => record.model),
     projects: grouped(filtered, (record) => record.project),
     daily,

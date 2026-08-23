@@ -38,17 +38,15 @@ function addOptional(current: number | undefined, next: number | undefined): num
   return current + next;
 }
 
-function projectLabel(path: string): string | undefined {
-  const parts = path.split(/[\\/]/);
-  const index = parts.findIndex((part) => part === "projects");
-  return index >= 0 ? parts[index + 1] : undefined;
+function safeProjectName(value: string | undefined): string | undefined {
+  return value?.split(/[\\/]/).filter(Boolean).at(-1);
 }
 
 export function parseClaudeSession(content: string, sourcePath: string): UsageRecord | undefined {
   const entries = parseJsonLines(content).filter(isRecord);
   let sessionId = sessionIdFromPath(sourcePath);
   let timestamp: string | undefined;
-  let project = projectLabel(sourcePath);
+  let project: string | undefined;
   let model: string | undefined;
   let firstTime: number | undefined;
   let lastTime: number | undefined;
@@ -90,10 +88,9 @@ export function parseClaudeSession(content: string, sourcePath: string): UsageRe
     sessionId,
     timestamp,
     model,
-    project,
+    project: safeProjectName(project),
     tokens,
     requestCount,
-    sourcePath,
   };
   if (firstTime !== undefined && lastTime !== undefined && lastTime >= firstTime) {
     record.durationMs = lastTime - firstTime;

@@ -35,6 +35,10 @@ function sessionIdFromPath(path: string): string {
     .replace(/\.jsonl$/, "");
 }
 
+function safeProjectName(value: string | undefined): string | undefined {
+  return value?.split(/[\\/]/).filter(Boolean).at(-1);
+}
+
 export function parseCodexRollout(content: string, sourcePath: string): UsageRecord | undefined {
   const events = parseJsonLines(content).filter(isRecord);
   let sessionId = sessionIdFromPath(sourcePath);
@@ -94,10 +98,9 @@ export function parseCodexRollout(content: string, sourcePath: string): UsageRec
     sessionId,
     timestamp,
     model,
-    project,
+    project: safeProjectName(project),
     tokens,
     requestCount: requestCount || undefined,
-    sourcePath,
   };
   if (firstTime !== undefined && lastTime !== undefined && lastTime >= firstTime) {
     record.durationMs = lastTime - firstTime;

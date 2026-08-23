@@ -1,4 +1,4 @@
-export type ProviderId = "codex" | "claude";
+export type ProviderId = "codex" | "claude" | (string & {});
 
 export interface TokenUsage {
   input?: number;
@@ -18,21 +18,6 @@ export interface UsageRecord {
   durationMs?: number;
   requestCount?: number;
   sourcePath?: string;
-}
-
-export interface ProviderStatus {
-  provider: ProviderId;
-  displayName: string;
-  detected: boolean;
-  available: boolean;
-  message: string;
-  recordCount: number;
-}
-
-export interface CollectionResult {
-  status: ProviderStatus;
-  records: UsageRecord[];
-  files: string[];
 }
 
 export function knownTokenTotal(tokens: TokenUsage): number | undefined {
