@@ -98,5 +98,6 @@ export function renderDashboard(root: HTMLElement, context: RenderContext): void
   root.appendChild(renderBody(context));
 
   restoreFocus(focus);
-  window.scrollTo({ top: scroll });
+  // Re-rendering resets the scroll offset; only correct it when it actually moved.
+  if (window.scrollY !== scroll) window.scrollTo({ top: scroll });
 }
