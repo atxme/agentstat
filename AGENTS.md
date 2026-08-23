@@ -1,4 +1,4 @@
-# AI Usage agent instructions
+# Agentstat agent instructions
 
 - Preserve the product principles: local-first, privacy-conscious, lightweight, provider-agnostic, and VS Code-native.
 - Keep discovery, provider parsing, normalized domain types, storage, analytics, and presentation separated by responsibility.

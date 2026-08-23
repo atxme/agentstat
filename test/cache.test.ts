@@ -6,7 +6,7 @@ import { UsageCache } from "../src/services/storage/cache";
 
 describe("usage cache", () => {
   it("recovers from corruption without touching provider data", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "ai-usage-cache-"));
+    const directory = await mkdtemp(join(tmpdir(), "agentstat-cache-"));
     try {
       const cache = new UsageCache(directory);
       await cache.write([], []);

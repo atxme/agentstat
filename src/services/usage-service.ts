@@ -32,7 +32,7 @@ export class UsageService {
               displayName: provider.displayName,
               detected: false,
               available: false,
-              message: `${provider.displayName} could not be read. See the AI Usage output for details.`,
+              message: `${provider.displayName} could not be read. See the Agentstat output for details.`,
               recordCount: 0,
             },
             records: [],

@@ -1,6 +1,6 @@
 {
-  "name": "ai-usage",
-  "displayName": "AI Usage",
+  "name": "agentstat",
+  "displayName": "Agentstat",
   "description": "Local-first usage analytics for AI coding agents.",
   "version": "0.1.0",
   "publisher": "atxme",
@@ -9,14 +9,14 @@
     "color": "#0B0E1F",
     "theme": "dark"
   },
-  "homepage": "https://github.com/atxme/AI-Usage#readme",
+  "homepage": "https://github.com/atxme/agentstat#readme",
   "bugs": {
-    "url": "https://github.com/atxme/AI-Usage/issues"
+    "url": "https://github.com/atxme/agentstat/issues"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/atxme/AI-Usage"
+    "url": "https://github.com/atxme/agentstat"
   },
   "engines": {
     "vscode": ">=1.91.0"
@@ -35,55 +35,55 @@
     "developer tools"
   ],
   "activationEvents": [
-    "onCommand:aiUsage.openDashboard",
-    "onView:aiUsage.summary"
+    "onCommand:agentstat.openDashboard",
+    "onView:agentstat.summary"
   ],
   "main": "./dist/extension.js",
   "contributes": {
     "commands": [
       {
-        "command": "aiUsage.openDashboard",
-        "title": "AI Usage: Open Dashboard",
-        "category": "AI Usage"
+        "command": "agentstat.openDashboard",
+        "title": "Agentstat: Open Dashboard",
+        "category": "Agentstat"
       },
       {
-        "command": "aiUsage.refresh",
-        "title": "AI Usage: Refresh",
-        "category": "AI Usage"
+        "command": "agentstat.refresh",
+        "title": "Agentstat: Refresh",
+        "category": "Agentstat"
       },
       {
-        "command": "aiUsage.showOutput",
-        "title": "AI Usage: Show Output",
-        "category": "AI Usage"
+        "command": "agentstat.showOutput",
+        "title": "Agentstat: Show Output",
+        "category": "Agentstat"
       }
     ],
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "aiUsage",
-          "title": "AI Usage",
+          "id": "agentstat",
+          "title": "Agentstat",
           "icon": "resources/activity-bar.svg"
         }
       ]
     },
     "views": {
-      "aiUsage": [
+      "agentstat": [
         {
-          "id": "aiUsage.summary",
+          "id": "agentstat.summary",
           "name": "Usage summary",
           "when": "true"
         }
       ]
     },
     "configuration": {
-      "title": "AI Usage",
+      "title": "Agentstat",
       "properties": {
-        "aiUsage.codexHome": {
+        "agentstat.codexHome": {
           "type": "string",
           "default": "",
           "description": "Optional Codex home directory override. The extension reads session JSONL files below this directory."
         },
-        "aiUsage.claudeConfigDir": {
+        "agentstat.claudeConfigDir": {
           "type": "string",
           "default": "",
           "description": "Optional Claude Code configuration directory override. The extension reads project JSONL files below this directory."

@@ -29,7 +29,7 @@ export class SummaryProvider implements vscode.TreeDataProvider<SummaryItem> {
       new SummaryItem(
         "Last 7 days",
         `${summary.sessions} sessions · ${summary.totalTokens === undefined ? "—" : summary.totalTokens.toLocaleString()} tokens`,
-        { command: "aiUsage.openDashboard", title: "Open dashboard" },
+        { command: "agentstat.openDashboard", title: "Open dashboard" },
       ),
     ];
     for (const status of summary.statuses) {

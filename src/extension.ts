@@ -7,7 +7,7 @@ import { DashboardController } from "./views/dashboard/dashboard";
 import { SummaryProvider } from "./views/sidebar/summary-provider";
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
-  const output = vscode.window.createOutputChannel("AI Usage");
+  const output = vscode.window.createOutputChannel("Agentstat");
   context.subscriptions.push(output);
   const log = (message: string, error?: unknown): void => {
     output.appendLine(
@@ -15,7 +15,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     );
   };
   const cache = new UsageCache(context.globalStorageUri.fsPath);
-  const configuration = vscode.workspace.getConfiguration("aiUsage");
+  const configuration = vscode.workspace.getConfiguration("agentstat");
   const codexHome = configuration.get<string>("codexHome") || undefined;
   const claudeConfigDir = configuration.get<string>("claudeConfigDir") || undefined;
   const service = new UsageService(
@@ -25,25 +25,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
   await service.loadCache();
   const summary = new SummaryProvider(service);
-  context.subscriptions.push(vscode.window.registerTreeDataProvider("aiUsage.summary", summary));
+  context.subscriptions.push(vscode.window.registerTreeDataProvider("agentstat.summary", summary));
   const dashboard = new DashboardController(context.extensionUri, service, async () => {
     await service.refresh();
     summary.refresh();
     log("Usage refreshed");
   });
   context.subscriptions.push(
-    vscode.commands.registerCommand("aiUsage.openDashboard", async () => {
+    vscode.commands.registerCommand("agentstat.openDashboard", async () => {
       if (!service.getStatuses().length) await service.refresh();
       await dashboard.open();
       summary.refresh();
     }),
-    vscode.commands.registerCommand("aiUsage.refresh", async () => {
+    vscode.commands.registerCommand("agentstat.refresh", async () => {
       await service.refresh();
       summary.refresh();
       await dashboard.render();
-      vscode.window.showInformationMessage("AI Usage refreshed.");
+      vscode.window.showInformationMessage("Agentstat refreshed.");
     }),
-    vscode.commands.registerCommand("aiUsage.showOutput", () => output.show()),
+    vscode.commands.registerCommand("agentstat.showOutput", () => output.show()),
   );
   context.subscriptions.push(
     vscode.workspace.onDidSaveTextDocument(() => {
@@ -64,5 +64,5 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 }
 
 export function deactivate(): void {
-  // No external resources or provider processes are started by AI Usage.
+  // No external resources or provider processes are started by Agentstat.
 }

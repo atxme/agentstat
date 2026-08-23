@@ -84,7 +84,7 @@ jobs:
           npm version "$release_version" --no-git-tag-version --allow-same-version
           echo "version=$release_version" >> "$GITHUB_OUTPUT"
           echo "tag=v$release_version" >> "$GITHUB_OUTPUT"
-          echo "package=artifacts/ai-usage-v$release_version.vsix" >> "$GITHUB_OUTPUT"
+          echo "package=artifacts/agentstat-v$release_version.vsix" >> "$GITHUB_OUTPUT"
 
       - name: Package VSIX
         shell: bash
@@ -98,7 +98,7 @@ jobs:
       - name: Upload VSIX artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ai-usage-${{ steps.version.outputs.tag }}
+          name: agentstat-${{ steps.version.outputs.tag }}
           path: ${{ steps.version.outputs.package }}
           if-no-files-found: error
 
@@ -127,6 +127,6 @@ jobs:
             gh release create "$RELEASE_TAG" "$PACKAGE_PATH" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "AI Usage $RELEASE_TAG" \
+              --title "Agentstat $RELEASE_TAG" \
               --generate-notes
           fi
