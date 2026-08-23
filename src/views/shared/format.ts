@@ -15,6 +15,19 @@ export function known(text: string, title = text): MetricDisplay {
   return { text, title, known: true };
 }
 
+/**
+ * A value that is real but incomplete: a lower bound over the parts that
+ * reported it. Rendered with a `>=` marker so it is never read as exact.
+ */
+export function lowerBound(text: string, title: string): MetricDisplay {
+  return { text: `\u2265 ${text}`, title, known: true, partial: true };
+}
+
+/** A value derived from an estimate rather than measured. */
+export function approximate(text: string, title: string): MetricDisplay {
+  return { text: `~${text}`, title, known: true, partial: true };
+}
+
 /** Compact count with the exact value kept for tooltips and screen readers. */
 export function metricCount(value: number | undefined, unit?: string): MetricDisplay {
   if (value === undefined || !Number.isFinite(value)) return unavailable();
@@ -40,6 +53,28 @@ export function formatExact(value: number): string {
 export function metricText(value: string | undefined, title?: string): MetricDisplay {
   const trimmed = value?.trim();
   return trimmed ? known(trimmed, title ?? trimmed) : unavailable();
+}
+
+const money = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 2,
+});
+const preciseMoney = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+});
+
+/** Formats USD, keeping sub-cent amounts visible rather than rounding to zero. */
+export function formatMoney(value: number): string {
+  if (value > 0 && value < 0.01) return "<$0.01";
+  return money.format(value);
+}
+
+export function formatMoneyExact(value: number): string {
+  return preciseMoney.format(value);
 }
 
 const MINUTE = 60_000;

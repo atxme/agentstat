@@ -153,6 +153,42 @@
           "type": "string",
           "default": "",
           "description": "Optional Claude Code configuration directory override. The extension reads project JSONL files below this directory."
+        },
+        "agentstat.pricing.estimateCost": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show an estimated cost next to token usage, computed from published list API prices. This is an estimate, not a bill: subscription plans (Claude Code Pro/Max, ChatGPT plans), negotiated rates, partner platforms and batch discounts are not applied. Models without a published rate are reported as unavailable rather than priced at zero."
+        },
+        "agentstat.pricing.overrides": {
+          "type": "object",
+          "default": {},
+          "markdownDescription": "Per-model rate overrides in USD per million tokens, used when a published price changes before Agentstat ships an update. Keys are model identifiers; a version suffix is ignored. Example:\n\n```json\n{ \"claude-sonnet-5\": { \"input\": 3, \"output\": 15, \"cacheWrite\": 3.75, \"cacheRead\": 0.3 } }\n```",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "number",
+                "minimum": 0,
+                "description": "USD per million uncached input tokens."
+              },
+              "output": {
+                "type": "number",
+                "minimum": 0,
+                "description": "USD per million output tokens."
+              },
+              "cacheWrite": {
+                "type": "number",
+                "minimum": 0,
+                "description": "USD per million tokens written to the prompt cache."
+              },
+              "cacheRead": {
+                "type": "number",
+                "minimum": 0,
+                "description": "USD per million tokens served from the prompt cache."
+              }
+            },
+            "additionalProperties": false
+          }
         }
       }
     }
@@ -160,7 +196,7 @@
   "scripts": {
     "build": "npm run clean && node ./scripts/build.mjs",
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
-    "compile": "tsc --noEmit && tsc --noEmit -p src/views/dashboard/webview/tsconfig.json",
+    "compile": "tsc --noEmit && tsc --noEmit -p src/views/dashboard/webview/tsconfig.json && tsc --noEmit -p tsconfig.test.json",
     "lint": "eslint .",
     "format:check": "prettier --check .",
     "test": "vitest run --config vitest.config.mjs",

@@ -30,7 +30,15 @@ function sortRows(rows: BreakdownRow[], sort: BreakdownSort): BreakdownRow[] {
 }
 
 function rowNode(context: RenderContext, group: BreakdownGroup, row: BreakdownRow): HTMLElement {
-  const description = `${row.label}. ${row.value.title}, ${row.percentDisplay} of tokens, ${row.sessionsDisplay}.`;
+  const description = [
+    `${row.label}.`,
+    `${row.value.title}.`,
+    row.percent === undefined ? "Share unavailable." : `${row.percentDisplay} of tokens.`,
+    `${row.sessionsDisplay}.`,
+    row.cost ? `${row.cost.title}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   return h(
     "li",
     {},
@@ -53,14 +61,19 @@ function rowNode(context: RenderContext, group: BreakdownGroup, row: BreakdownRo
         "span",
         { class: "breakdown-row-track", attrs: { "aria-hidden": "true" } },
         h("span", {
-          class: `breakdown-row-fill${row.value.known ? "" : " is-unknown"}`,
-          style: { "--ag-fill": `${Math.max(row.value.known ? (row.percent ?? 0) : 100, 2)}%` },
+          // Without an exact share the bar shows its indeterminate hatch rather
+          // than a width the data does not support.
+          class: `breakdown-row-fill${row.percent === undefined ? " is-unknown" : ""}`,
+          style: { "--ag-fill": `${row.percent === undefined ? 100 : Math.max(row.percent, 2)}%` },
         }),
       ),
       h(
         "span",
         { class: "breakdown-row-meta", attrs: { "aria-hidden": "true" } },
         h("span", { text: row.sessionsDisplay }),
+        row.cost
+          ? h("span", { class: "breakdown-row-cost", text: row.cost.text, title: row.cost.title })
+          : null,
         h("span", { text: row.percentDisplay }),
       ),
     ),

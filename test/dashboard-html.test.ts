@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderStatus, UsageRecord } from "../src/domain/usage";
 import { escapeHtml, renderDashboardHtml, serializeModel } from "../src/views/dashboard/html";
+import { record, segment } from "./helpers/usage";
 import { buildDashboardData } from "../src/views/dashboard/query";
 import type { DashboardViewModel } from "../src/views/dashboard/types";
 import { buildDashboardViewModel } from "../src/views/dashboard/view-model";
@@ -13,6 +14,7 @@ function model(records: UsageRecord[], statuses: ProviderStatus[] = []): Dashboa
     data: buildDashboardData(records, statuses, query, NOW),
     query,
     statuses,
+    pricing: { enabled: true, overrides: {} },
     collectedAt: NOW.toISOString(),
     collecting: false,
     now: NOW,
@@ -58,14 +60,11 @@ describe("dashboard html shell", () => {
   it("escapes markup in provider-supplied strings", () => {
     const hostile = "</script><img src=x onerror=alert(1)>";
     const output = html([
-      {
-        provider: "codex",
+      record({
         sessionId: hostile,
-        timestamp: "2026-03-10T09:00:00.000Z",
-        model: hostile,
         project: hostile,
-        tokens: { total: 10 },
-      },
+        segments: [segment({ model: hostile, inputTokens: 8, outputTokens: 2 })],
+      }),
     ]);
     expect(output).not.toContain("</script><img");
     expect(output).toContain("\\u003c/script\\u003e");

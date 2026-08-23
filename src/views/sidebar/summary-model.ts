@@ -1,13 +1,15 @@
 import type { ProviderStatus } from "../../domain/usage";
 import type { AnalyticsSummary } from "../../services/analytics/analytics";
+import type { CostEstimate } from "../../services/analytics/cost";
 import {
   formatDateTime,
   formatRelative,
-  metricCount,
   metricDuration,
   metricExact,
   pluralize,
+  unavailable,
 } from "../shared/format";
+import { costMetric, tokenMetric } from "../shared/token-metric";
 import {
   providerGuidance,
   providerHeadline,
@@ -38,6 +40,8 @@ export interface SummaryInput {
   collectedAt?: string;
   collecting: boolean;
   periodLabel: string;
+  /** Present only when cost estimation is enabled in settings. */
+  cost?: CostEstimate;
   now?: Date;
 }
 
@@ -52,7 +56,7 @@ const TONE_COLORS: Record<string, string | undefined> = {
 function metricNode(
   id: string,
   label: string,
-  value: { text: string; title: string; known: boolean },
+  value: { text: string; title: string; known: boolean; partial?: boolean },
   icon: string,
 ): SummaryNode {
   return {
@@ -61,7 +65,7 @@ function metricNode(
     description: value.text,
     tooltip: `${label}: ${value.title}`,
     icon,
-    iconColor: value.known ? undefined : "disabledForeground",
+    iconColor: value.known && !value.partial ? undefined : "disabledForeground",
     contextValue: "agentstat.metric",
   };
 }
@@ -104,12 +108,7 @@ export function buildSummaryTree(input: SummaryInput): SummaryNode[] {
     expanded: true,
     children: [
       {
-        ...metricNode(
-          "tokens",
-          "Tokens",
-          metricCount(summary.totalTokens, "tokens"),
-          "symbol-number",
-        ),
+        ...metricNode("tokens", "Tokens", tokenMetric(summary), "symbol-number"),
         command: "agentstat.openDashboard",
       },
       {
@@ -121,8 +120,27 @@ export function buildSummaryTree(input: SummaryInput): SummaryNode[] {
         ),
         command: "agentstat.openDashboard",
       },
+      ...(input.cost
+        ? [
+            {
+              ...metricNode("cost", "Est. cost", costMetric(input.cost), "credit-card"),
+              command: "agentstat.openDashboard",
+            },
+          ]
+        : []),
       metricNode("requests", "Requests", metricExact(summary.requests, "requests"), "arrow-swap"),
-      metricNode("span", "Session span", metricDuration(summary.durationMs), "watch"),
+      metricNode(
+        "span",
+        "Session span",
+        summary.durationCompleteness === "complete"
+          ? metricDuration(summary.durationMs)
+          : unavailable(
+              summary.durationCompleteness === "partial"
+                ? "Partial — some sessions have no complete span in this period"
+                : "No session reported a duration",
+            ),
+        "watch",
+      ),
       {
         id: "collected",
         label: "Collected",

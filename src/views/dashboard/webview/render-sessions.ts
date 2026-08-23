@@ -10,7 +10,7 @@ interface Column {
   numeric: boolean;
 }
 
-const COLUMNS: Column[] = [
+const BASE_COLUMNS: Column[] = [
   { id: "provider", label: "Session", numeric: false },
   { id: "started", label: "Started", numeric: false },
   { id: "duration", label: "Duration", numeric: true },
@@ -19,6 +19,14 @@ const COLUMNS: Column[] = [
 ];
 
 function compare(a: SessionRow, b: SessionRow, column: SessionSortColumn): number {
+  if (column === "cost") {
+    const left = a.sortKeys.cost;
+    const right = b.sortKeys.cost;
+    if (left === undefined && right === undefined) return 0;
+    if (left === undefined) return 1;
+    if (right === undefined) return -1;
+    return left - right;
+  }
   if (column === "provider") return a.sortKeys.provider.localeCompare(b.sortKeys.provider);
   const left = a.sortKeys[column];
   const right = b.sortKeys[column];
@@ -34,11 +42,19 @@ function detailRow(row: SessionRow, columnCount: number): HTMLElement {
     { label: "Session id", value: { text: row.id, title: row.id, known: true } },
     { label: "Provider", value: { text: row.provider, title: row.provider, known: true } },
     { label: "Project", value: row.project },
-    { label: "Model", value: row.models },
+    {
+      label: row.modelList.length > 1 ? "Models" : "Model",
+      value:
+        row.modelList.length > 1
+          ? { text: row.modelList.join(", "), title: row.modelList.join(", "), known: true }
+          : row.models,
+    },
     { label: "Started", value: row.started },
     { label: "Ended", value: row.ended },
     { label: "Duration", value: row.duration },
     { label: "Requests", value: row.requests },
+    { label: "Tokens", value: row.tokens },
+    ...(row.cost ? [{ label: "Estimated cost", value: row.cost }] : []),
     ...row.details,
   ];
   return h(
@@ -79,7 +95,10 @@ export function renderSessions(context: RenderContext): HTMLElement {
     return state.sessionDirection === "asc" ? result : -result;
   });
   const visible = ordered.slice(0, state.sessionVisible);
-  const columnCount = COLUMNS.length + 1;
+  const columns: Column[] = context.model.pricing.enabled
+    ? [...BASE_COLUMNS, { id: "cost", label: context.model.pricing.label, numeric: true }]
+    : BASE_COLUMNS;
+  const columnCount = columns.length + 1;
 
   const headerCell = (column: Column): HTMLElement => {
     const active = state.sessionSort === column.id;
@@ -177,6 +196,13 @@ export function renderSessions(context: RenderContext): HTMLElement {
           metricNode(row.requests),
         ),
         h("td", { class: "is-numeric", attrs: { "data-label": "Tokens" } }, metricNode(row.tokens)),
+        row.cost
+          ? h(
+              "td",
+              { class: "is-numeric", attrs: { "data-label": context.model.pricing.label } },
+              metricNode(row.cost),
+            )
+          : null,
         h(
           "td",
           { class: "is-numeric" },
@@ -269,7 +295,7 @@ export function renderSessions(context: RenderContext): HTMLElement {
               h(
                 "tr",
                 {},
-                COLUMNS.map(headerCell),
+                columns.map(headerCell),
                 h(
                   "th",
                   { attrs: { scope: "col" } },

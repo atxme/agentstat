@@ -28,6 +28,11 @@ export interface MetricDisplay {
   /** Full precision text used for tooltips and accessible names. */
   title: string;
   known: boolean;
+  /**
+   * The value is real but incomplete — a lower bound over the segments that
+   * reported it, or an estimate. Never used to dress up a missing value.
+   */
+  partial?: boolean;
 }
 
 export interface DeltaDisplay {
@@ -76,6 +81,8 @@ export interface ChartPoint {
   value?: number;
   /** `false` when the metric is unavailable for that day. */
   known: boolean;
+  /** The value is a lower bound: some segments that day reported no total. */
+  partial: boolean;
   /** `false` when the day simply has no recorded activity. */
   active: boolean;
   display: string;
@@ -112,6 +119,8 @@ export interface BreakdownRow {
   sessions: number;
   sessionsDisplay: string;
   active: boolean;
+  /** Estimated list-price cost, when pricing is enabled and the models are known. */
+  cost?: MetricDisplay;
   /** Raw value the webview sorts on; `undefined` sorts last. */
   sortValue?: number;
 }
@@ -138,7 +147,10 @@ export interface SessionRow {
   providerId: string;
   provider: string;
   project: MetricDisplay;
+  /** One model name, or a count when the session spans several. */
   models: MetricDisplay;
+  /** Every distinct model observed in the session's segments. */
+  modelList: string[];
   startedAt?: string;
   started: MetricDisplay;
   ended: MetricDisplay;
@@ -146,6 +158,7 @@ export interface SessionRow {
   duration: MetricDisplay;
   requests: MetricDisplay;
   tokens: MetricDisplay;
+  cost?: MetricDisplay;
   details: KpiBreakdownItem[];
   /** Raw values the webview sorts on. Unknown metrics sort last. */
   sortKeys: {
@@ -154,6 +167,7 @@ export interface SessionRow {
     duration?: number;
     requests?: number;
     tokens?: number;
+    cost?: number;
   };
 }
 
@@ -232,6 +246,21 @@ export interface DashboardCapabilities {
   metricSeries: boolean;
   /** Per-day input/output/cached/reasoning series. */
   tokenSeries: boolean;
+  /** Estimated cost is enabled and at least one model could be priced. */
+  cost: boolean;
+}
+
+/** What the cost figures mean, shown wherever a price is displayed. */
+export interface PricingViewModel {
+  enabled: boolean;
+  /** Short label for the cost column and KPI. */
+  label: string;
+  /** Full disclosure: list prices, estimate, subscriptions excluded. */
+  disclosure: string;
+  /** Dates the vendor rates were recorded, per vendor. */
+  asOf: string;
+  /** Caveats produced by the current selection, such as unpriced models. */
+  caveats: string[];
 }
 
 export interface DashboardViewModel {
@@ -248,6 +277,7 @@ export interface DashboardViewModel {
   sessions: SessionsViewModel;
   providers: ProviderCard[];
   notices: Notice[];
+  pricing: PricingViewModel;
   capabilities: DashboardCapabilities;
 }
 

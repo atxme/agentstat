@@ -5,7 +5,7 @@ import { h } from "./dom";
 function barClass(point: ChartPoint): string {
   if (!point.active) return "chart-bar is-idle";
   if (!point.known) return "chart-bar is-unknown";
-  return "chart-bar";
+  return point.partial ? "chart-bar is-partial" : "chart-bar";
 }
 
 function metricControl(context: RenderContext): HTMLElement {
@@ -167,6 +167,7 @@ export function renderChart(context: RenderContext): HTMLElement {
           h("span", { class: "chart-footer-spacer" }),
           legendItem("", metricLabel(chart.metric)),
           legendItem(" is-idle", "No activity"),
+          legendItem(" is-partial", "Lower bound"),
           legendItem(" is-unknown", "Unavailable"),
         ),
       ),

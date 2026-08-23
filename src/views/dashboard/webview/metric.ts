@@ -6,7 +6,9 @@ import { h } from "./dom";
  * reads the exact value. Unknown metrics keep their marker and say why.
  */
 export function metricNode(metric: MetricDisplay, className = ""): HTMLElement {
-  const classes = [className, metric.known ? "" : "is-unknown"].filter(Boolean).join(" ");
+  const classes = [className, metric.known ? "" : "is-unknown", metric.partial ? "is-partial" : ""]
+    .filter(Boolean)
+    .join(" ");
   return h(
     "span",
     {

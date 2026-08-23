@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import type { UsageService } from "../../services/usage-service";
+import { readPricingSettings } from "../shared/settings";
 import { renderDashboardHtml } from "./html";
 import { buildDashboardData } from "./query";
 import type { DashboardQuery, FilterDimension, WebviewMessage } from "./types";
@@ -137,6 +138,7 @@ export class DashboardController {
       data: buildDashboardData(this.service.getRecords(), statuses, this.query),
       query: this.query,
       statuses,
+      pricing: readPricingSettings(),
       collectedAt: this.service.getLastCollectedAt(),
       collecting: this.collecting,
     });

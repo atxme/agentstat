@@ -16,7 +16,7 @@ Detection and parsing are intentionally separate. If a provider is installed but
 The dashboard is a VS Code webview panel; the Activity Bar view is a native tree. Both consume the same view models, so a value never reads differently in one place than the other.
 
 - **Header**: brand, selected period, collection freshness, refresh, settings and diagnostics.
-- **KPIs**: total tokens (with input/output/cached/reasoning breakdown), sessions, requests, session span, active providers, last collection.
+- **KPIs**: total tokens (with input/output/cached/reasoning breakdown), sessions, requests, session span, estimated cost, active providers, last collection.
 - **Activity**: a keyboard-navigable daily bar chart that distinguishes days without activity from days without a reported value.
 - **Breakdowns**: providers, models and projects, each sortable, searchable and clickable to filter. Filters combine across dimensions and are removable as chips.
 - **Recent sessions**: sortable, searchable, paginated, with an expandable detail row.
@@ -28,13 +28,39 @@ Every screen state is explicit: first run, collecting, no provider detected, pro
 
 When present in local provider data, Agentstat shows total tokens, sessions, provider/model/project breakdowns, daily activity, recent session metadata, request counts, and session duration. Token fields remain optional; missing values are never silently changed to zero. Unavailable metrics render as `—` with an accessible explanation, and unknown days are visually distinct from idle days.
 
+Totals distinguish three states, never two. An exact total is shown plainly. A total covering only part of the selection is shown as a lower bound (`≥ 1.2M`) because some requests reported no total. A total nothing reported is unavailable. The same rule applies to session span, which is reported as partial rather than understated when a session's whole span does not fall inside the selection.
+
+Sessions can span several models. Model breakdowns aggregate per request, and a filtered model narrows a session to that model's requests; the session's wall-clock span is then reported as partial rather than attributed to one model.
+
 Project labels are reduced to the project folder, so neither the dashboard nor the sidebar renders a home directory or a full source path.
+
+## Cost estimation
+
+Agentstat ships a catalogue of published **list** API prices for Anthropic and OpenAI models and estimates what the recorded usage would cost at those rates. Cost is computed per request, so a session that used several models is priced with each model's own rate.
+
+This is an estimate, not a bill:
+
+- Subscription plans (Claude Code Pro/Max, ChatGPT plans) are not billed per token at all.
+- Negotiated rates, partner platforms (Bedrock, Vertex, Foundry), batch discounts, and minimum charges are not applied.
+- `cachedTokens` is a subset of `inputTokens`, and `reasoningTokens` a subset of `outputTokens`, so neither is charged twice.
+- Claude usage merges cache creation and cache reads into a single figure. Anthropic prices those differently, so Claude estimates use the cache-read rate and are marked approximate.
+- A model with no published rate in the catalogue is excluded and named, never priced at zero.
+
+Approximate values carry a `~` marker and the reason in their tooltip. Turn the feature off with `agentstat.pricing.estimateCost`, and correct a stale rate with `agentstat.pricing.overrides` rather than waiting for a release:
+
+```json
+"agentstat.pricing.overrides": {
+  "claude-sonnet-5": { "input": 3, "output": 15, "cacheWrite": 3.75, "cacheRead": 0.3 }
+}
+```
+
+Rates are dated in `src/domain/pricing.ts`. No billing, quota, or account API is contacted; the catalogue is static data.
 
 ## Privacy model
 
 Provider files are read-only. Agentstat parses only metadata needed for aggregation and never stores prompt text, response text, source code, credentials, API keys, or environment secrets. The normalized cache is stored in VS Code global storage, outside repositories, and can be rebuilt or discarded at any time. No data leaves the machine.
 
-The extension does not read Codex or Claude browser databases, account files, billing APIs, or desktop-app databases. It also does not estimate cost or quota usage.
+The extension does not read Codex or Claude browser databases, account files, billing APIs, or desktop-app databases, and does not report quota usage. Cost is derived offline from a static price catalogue and the token counts already present in local session files.
 
 ## Development
 
@@ -45,7 +71,7 @@ npm run test
 npm run build
 ```
 
-The build produces two bundles — `dist/extension.js` for the extension host and `dist/webview/dashboard.js` for the panel client — and creates `agentstat-<version>.vsix` at the repository root. `npm run compile` type-checks both, the client against the DOM library through `src/views/dashboard/webview/tsconfig.json`.
+The build produces two bundles — `dist/extension.js` for the extension host and `dist/webview/dashboard.js` for the panel client — and creates `agentstat-<version>.vsix` at the repository root. `npm run compile` type-checks three projects: the extension host, the webview client against the DOM library (`src/views/dashboard/webview/tsconfig.json`), and the test suite (`tsconfig.test.json`). Each sets `"exclude": []`, because the root config excludes the webview directory and that exclusion is inherited through `extends`.
 
 Press `F5` in VS Code to launch an Extension Development Host. Open the Command Palette and run **Agentstat: Open Dashboard**.
 
@@ -80,7 +106,8 @@ The webview computes no metric. It receives formatted values and decides only or
 - Provider file formats can evolve; malformed or unsupported sessions are skipped and logged to the **Agentstat** output channel.
 - The extension does not attempt to reconstruct usage from desktop-app SQLite databases.
 - Cost, quota limits, reasoning tokens, and cached-token semantics are shown only when the provider writes reliable local fields.
-- Aggregated input/output/cached/reasoning totals, period-over-period comparison, and daily series for sessions, requests and duration are rendered as soon as analytics publishes them, and reported as unavailable until then.
+- Aggregated input/output/cached/reasoning totals, period-over-period comparison, and daily series for requests and duration are rendered as soon as analytics publishes them, and reported as unavailable until then.
+- Cost accuracy is bounded by the price catalogue's age and by cache-token granularity; see the cost section above.
 - Provider states beyond detected/available (unsupported format, permission denied, read failure) render as soon as the provider layer publishes a structured state; today they are inferred conservatively.
 - A refresh currently reparses discovered provider files. The cache protects the dashboard from startup work and is designed for future file-signature-based incremental collection.
 

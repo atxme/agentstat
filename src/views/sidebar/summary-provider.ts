@@ -1,8 +1,13 @@
 import * as vscode from "vscode";
+import { estimateCost } from "../../services/analytics/cost";
 import type { UsageService } from "../../services/usage-service";
+import { buildDashboardData } from "../dashboard/query";
+import type { DashboardQuery } from "../dashboard/types";
+import { readPricingSettings } from "../shared/settings";
 import { buildSummaryTree, type SummaryNode } from "./summary-model";
 
 const PERIOD_LABEL = "Last 7 days";
+const SUMMARY_QUERY: DashboardQuery = { period: "7d", metric: "tokens", filters: {} };
 
 class SummaryItem extends vscode.TreeItem {
   constructor(readonly node: SummaryNode) {
@@ -57,12 +62,22 @@ export class SummaryProvider implements vscode.TreeDataProvider<SummaryItem> {
 
   getChildren(item?: SummaryItem): SummaryItem[] {
     if (item) return (item.node.children ?? []).map((child) => new SummaryItem(child));
+    const statuses = this.service.getStatuses();
+    const pricing = readPricingSettings();
+    // The same selection pipeline as the dashboard, so both surfaces agree.
+    const data = buildDashboardData(this.service.getRecords(), statuses, SUMMARY_QUERY);
     return buildSummaryTree({
-      summary: this.service.summary("7d"),
-      statuses: this.service.getStatuses(),
+      summary: data.summary,
+      statuses,
       collectedAt: this.service.getLastCollectedAt(),
       collecting: this.collecting,
       periodLabel: PERIOD_LABEL,
+      cost: pricing.enabled
+        ? estimateCost(
+            data.contexts.map((entry) => entry.segment),
+            { overrides: pricing.overrides },
+          )
+        : undefined,
     }).map((node) => new SummaryItem(node));
   }
 }

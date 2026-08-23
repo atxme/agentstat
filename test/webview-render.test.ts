@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderStatus, UsageRecord } from "../src/domain/usage";
+import { record, segment, status } from "./helpers/usage";
 import { buildDashboardData } from "../src/views/dashboard/query";
 import type {
   DashboardQuery,
@@ -14,28 +15,6 @@ import { createClientState } from "../src/views/dashboard/webview/state";
 
 const NOW = new Date("2026-03-10T12:00:00.000Z");
 
-const record = (overrides: Partial<UsageRecord> = {}): UsageRecord => ({
-  provider: "codex",
-  sessionId: "session-a",
-  timestamp: "2026-03-10T09:00:00.000Z",
-  model: "gpt-5-codex",
-  project: "/home/alice/api",
-  tokens: { input: 80, output: 20, total: 100 },
-  requestCount: 3,
-  durationMs: 600_000,
-  sourcePath: "/home/alice/.codex/sessions/rollout-session-a.jsonl",
-  ...overrides,
-});
-
-const status: ProviderStatus = {
-  provider: "codex",
-  displayName: "Codex",
-  detected: true,
-  available: true,
-  message: "1 local session file found",
-  recordCount: 1,
-};
-
 function model(
   options: {
     records?: UsageRecord[];
@@ -43,15 +22,17 @@ function model(
     query?: Partial<DashboardQuery>;
     collectedAt?: string | undefined;
     collecting?: boolean;
+    pricing?: boolean;
   } = {},
 ): DashboardViewModel {
   const query: DashboardQuery = { period: "7d", metric: "tokens", filters: {}, ...options.query };
   const records = options.records ?? [record()];
-  const statuses = options.statuses ?? [status];
+  const statuses = options.statuses ?? [status()];
   return buildDashboardViewModel({
     data: buildDashboardData(records, statuses, query, NOW),
     query,
     statuses,
+    pricing: { enabled: options.pricing ?? true, overrides: {} },
     collectedAt: "collectedAt" in options ? options.collectedAt : NOW.toISOString(),
     collecting: options.collecting ?? false,
     now: NOW,
@@ -80,7 +61,7 @@ describe("webview rendering", () => {
   it("renders the full dashboard without touching innerHTML", () => {
     const { root } = render(model());
     expect(root.querySelector(".brand-name")?.textContent).toBe("Agentstat");
-    expect(root.querySelectorAll(".kpi")).toHaveLength(6);
+    expect(root.querySelectorAll(".kpi")).toHaveLength(7);
     expect(root.querySelectorAll(".chart-bar")).toHaveLength(7);
     expect(root.querySelectorAll(".panel")).toHaveLength(6);
     expect(root.querySelector("#dashboard-content")).not.toBeNull();
@@ -88,7 +69,16 @@ describe("webview rendering", () => {
 
   it("treats provider strings as text, never as markup", () => {
     const hostile = "<img src=x onerror=alert(1)>";
-    const { root } = render(model({ records: [record({ model: hostile, project: hostile })] }));
+    const { root } = render(
+      model({
+        records: [
+          record({
+            project: hostile,
+            segments: [segment({ model: hostile, inputTokens: 8, outputTokens: 2 })],
+          }),
+        ],
+      }),
+    );
     expect(root.querySelector("img")).toBeNull();
     expect(root.textContent).toContain(hostile);
   });
@@ -113,12 +103,15 @@ describe("webview rendering", () => {
   it("disables chart metrics analytics cannot plot and keeps a reason", () => {
     const { root, sent } = render(model());
     const group = root.querySelector('[role="radiogroup"][aria-label="Chart metric"]');
-    const sessions = group?.querySelectorAll("button")[1];
-    expect(sessions?.hasAttribute("disabled")).toBe(true);
-    expect(sessions?.getAttribute("aria-disabled")).toBe("true");
-    expect(sessions?.title).toContain("not reported");
-    sessions?.click();
+    // Requests has no daily series; sessions does, so only requests is refused.
+    const requests = group?.querySelectorAll("button")[2];
+    expect(requests?.hasAttribute("disabled")).toBe(true);
+    expect(requests?.getAttribute("aria-disabled")).toBe("true");
+    expect(requests?.title).toContain("not reported");
+    requests?.click();
     expect(sent).toEqual([]);
+    group?.querySelectorAll("button")[1]?.click();
+    expect(sent).toEqual([{ type: "chart-metric", metric: "sessions" }]);
   });
 
   it("keeps every bar labelled and only one in the tab order", () => {
@@ -151,7 +144,7 @@ describe("webview rendering", () => {
   it("presents sessions as a sortable table with expandable details", () => {
     const { root } = render(model());
     const table = root.querySelector(".sessions-table");
-    expect(table?.querySelectorAll("th[aria-sort]")).toHaveLength(5);
+    expect(table?.querySelectorAll("th[aria-sort]")).toHaveLength(6);
     expect(table?.querySelector('th[aria-sort="descending"]')?.textContent).toContain("Started");
     const toggle = table?.querySelector(".session-toggle");
     expect(toggle?.getAttribute("aria-expanded")).toBe("false");
@@ -200,11 +193,14 @@ describe("webview rendering", () => {
 
   it("marks unavailable values without ever writing a zero", () => {
     const { root } = render(
-      model({ records: [record({ tokens: {}, requestCount: undefined, durationMs: undefined })] }),
+      model({
+        records: [record({ segments: [segment({ model: "gpt-5-codex", cachedTokens: 5 })] })],
+      }),
     );
     const tokens = root.querySelector(".kpi .kpi-value");
     expect(tokens?.classList.contains("is-unknown")).toBe(true);
     expect(tokens?.textContent).toContain("—");
-    expect(tokens?.textContent).toContain("Unavailable");
+    expect(tokens?.textContent).toContain("No request in this selection reported a token total");
+    expect(tokens?.textContent).not.toContain("0");
   });
 });

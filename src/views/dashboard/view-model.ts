@@ -1,5 +1,12 @@
-import { knownTokenTotal, type ProviderStatus, type UsageRecord } from "../../domain/usage";
+import type { ProviderStatus, UsageRecord } from "../../domain/usage";
+import { PRICING_SOURCES } from "../../domain/pricing";
 import type { AggregateRow, AnalyticsSummary } from "../../services/analytics/analytics";
+import {
+  estimateCost,
+  estimateCostByKey,
+  type CostEstimate,
+  type CostOptions,
+} from "../../services/analytics/cost";
 import {
   dailyMetricAvailable,
   readDailyMetric,
@@ -26,6 +33,8 @@ import {
   UNAVAILABLE,
 } from "../shared/format";
 import { isStale } from "../shared/freshness";
+import { costMetric, tokenMetric } from "../shared/token-metric";
+import { modelDisplayName } from "../../domain/pricing";
 import { projectDisplayLabel, providerDisplayName } from "../shared/project-label";
 import {
   providerGuidance,
@@ -33,7 +42,7 @@ import {
   providerStateKind,
   providerTone,
 } from "../shared/provider-state";
-import { UNKNOWN_GROUP, type DashboardData } from "./query";
+import { UNKNOWN_GROUP, type DashboardData, type SegmentContext } from "./query";
 import type {
   BreakdownGroup,
   BreakdownRow,
@@ -56,6 +65,7 @@ import type {
   Notice,
   PeriodId,
   PeriodOption,
+  PricingViewModel,
   ProviderCard,
   SessionRow,
   SessionsViewModel,
@@ -67,8 +77,6 @@ export const MAX_CHART_DAYS = 180;
 /** Sessions handed to the webview; the client paginates within them. */
 export const MAX_SESSION_ROWS = 300;
 export const SESSION_PAGE_SIZE = 15;
-
-const DAY_MS = 86_400_000;
 
 const PERIOD_LABELS: Record<PeriodId, { short: string; long: string }> = {
   today: { short: "Today", long: "Today" },
@@ -84,10 +92,16 @@ const METRIC_LABELS: Record<ChartMetricId, string> = {
   duration: "Duration",
 };
 
+export interface PricingSettings {
+  enabled: boolean;
+  overrides?: CostOptions["overrides"];
+}
+
 export interface DashboardContext {
   data: DashboardData;
   query: DashboardQuery;
   statuses: ProviderStatus[];
+  pricing: PricingSettings;
   /** ISO timestamp of the last completed collection, when one has happened. */
   collectedAt?: string;
   /** A collection is currently running. */
@@ -101,47 +115,20 @@ const DIAGNOSTICS: ViewAction = { id: "open-diagnostics", label: "View diagnosti
 const CLEAR_FILTERS: ViewAction = { id: "clear-filters", label: "Reset filters", primary: true };
 const ALL_TIME: ViewAction = { id: "show-all-time", label: "Show all time" };
 
-function toIsoDay(time: number): string {
-  return new Date(time).toISOString().slice(0, 10);
-}
-
-function startOfUtcDay(date: Date): number {
-  return Date.parse(`${toIsoDay(date.getTime())}T00:00:00.000Z`);
-}
-
-/**
- * Days covered by the chart axis.
- *
- * Analytics only reports days that carry records, so the axis is scaffolded here
- * to keep gaps visible instead of collapsing them. Reported days are merged in
- * as well: the analytics period filter and its daily buckets do not necessarily
- * use the same day boundary, and no reported bucket may be dropped.
- */
-function chartDays(period: PeriodId, summary: AnalyticsSummary, now: Date): string[] {
-  const today = startOfUtcDay(now);
-  let scaffold = 1;
-  if (period === "7d") scaffold = 7;
-  else if (period === "30d") scaffold = 30;
-  else if (period === "all") {
-    const first = summary.daily[0]?.day;
-    const firstTime = first ? Date.parse(`${first}T00:00:00.000Z`) : today;
-    const span = Number.isFinite(firstTime) ? Math.round((today - firstTime) / DAY_MS) + 1 : 1;
-    scaffold = Math.min(Math.max(span, 1), MAX_CHART_DAYS);
-  }
-  const days = new Set<string>();
-  for (let offset = scaffold - 1; offset >= 0; offset -= 1)
-    days.add(toIsoDay(today - offset * DAY_MS));
-  for (const bucket of summary.daily) days.add(bucket.day);
-  return [...days].sort().slice(-MAX_CHART_DAYS);
-}
-
 function formatMetricValue(metric: ChartMetricId, value: number): string {
   if (metric === "duration") return formatDuration(value);
   if (metric === "tokens") return formatCompact(value);
   return formatExact(value);
 }
 
-function buildChart(summary: AnalyticsSummary, query: DashboardQuery, now: Date): ChartViewModel {
+/**
+ * Builds the activity chart from the day range analytics publishes.
+ *
+ * Analytics already emits one bucket per local calendar day, including days with
+ * no activity, so the axis is consumed as-is. The chart only trims a very long
+ * history and thins the labels.
+ */
+function buildChart(summary: AnalyticsSummary, query: DashboardQuery): ChartViewModel {
   const available = (metric: ChartMetricId): boolean => dailyMetricAvailable(summary, metric);
   const metric: ChartMetricId = available(query.metric) ? query.metric : "tokens";
   const metrics: ChartMetricOption[] = (Object.keys(METRIC_LABELS) as ChartMetricId[]).map(
@@ -156,26 +143,25 @@ function buildChart(summary: AnalyticsSummary, query: DashboardQuery, now: Date)
     }),
   );
 
-  const buckets = new Map(summary.daily.map((day) => [day.day, day]));
-  const days = chartDays(query.period, summary, now);
+  const days = summary.daily.slice(-MAX_CHART_DAYS);
   const step = Math.max(1, Math.ceil(days.length / 10));
+  const unit = METRIC_LABELS[metric].toLowerCase();
   const points: ChartPoint[] = days.map((day, index) => {
-    const bucket = buckets.get(day);
-    const value = bucket ? readDailyMetric(bucket, metric) : 0;
-    const active = bucket !== undefined;
-    const isKnown = value !== undefined;
-    const showLabel = index % step === 0 || index === days.length - 1;
+    const reading = readDailyMetric(day, metric);
+    const active = day.sessions > 0;
+    const isKnown = reading.value !== undefined;
     return {
-      day,
-      axisLabel: showLabel ? formatDay(day, "axis") : "",
-      title: formatDay(day, "full"),
-      value,
+      day: day.day,
+      axisLabel: index % step === 0 || index === days.length - 1 ? formatDay(day.day, "axis") : "",
+      title: formatDay(day.day, "full"),
+      value: reading.value,
       known: isKnown,
+      partial: reading.partial,
       active,
       display: !active
         ? "No activity"
         : isKnown
-          ? `${formatMetricValue(metric, value)} ${METRIC_LABELS[metric].toLowerCase()}`
+          ? `${reading.partial ? "at least " : ""}${formatMetricValue(metric, reading.value ?? 0)} ${unit}`
           : `${METRIC_LABELS[metric]} unavailable`,
     };
   });
@@ -191,9 +177,9 @@ function buildChart(summary: AnalyticsSummary, query: DashboardQuery, now: Date)
   const rangeLabel =
     points.length > 1
       ? `${points[0]?.title ?? ""} to ${points[points.length - 1]?.title ?? ""}`
-      : (points[0]?.title ?? "");
+      : (points[0]?.title ?? "no recorded days");
   const description = [
-    `Daily ${METRIC_LABELS[metric].toLowerCase()} for ${rangeLabel}.`,
+    `Daily ${unit} for ${rangeLabel}.`,
     peak && max > 0 ? `Peak ${formatMetricValue(metric, max)} on ${peak.title}.` : undefined,
     idleDays > 0 ? `${pluralize(idleDays, "day")} without activity.` : undefined,
     unknownDays > 0 ? `${pluralize(unknownDays, "day")} without a reported value.` : undefined,
@@ -236,19 +222,45 @@ function tokenBreakdownItems(summary: AnalyticsSummary): KpiBreakdownItem[] {
   ];
 }
 
+function durationMetric(summary: AnalyticsSummary): { value: MetricDisplay; hint: string } {
+  if (summary.durationCompleteness === "complete") {
+    return {
+      value: metricDuration(summary.durationMs),
+      hint: "Sum of first-to-last event per session, not billed time",
+    };
+  }
+  return {
+    value: unavailable(
+      summary.durationCompleteness === "partial"
+        ? "Partial — some sessions in this selection have no complete span"
+        : "No session reported a duration",
+    ),
+    hint:
+      summary.durationCompleteness === "partial"
+        ? "Partial — a session is only counted when its whole span falls in the selection"
+        : "Not reported for this selection",
+  };
+}
+
 function buildKpis(
   summary: AnalyticsSummary,
   freshness: FreshnessViewModel,
   activeProviders: string[],
+  cost: CostEstimate,
+  pricing: PricingSettings,
 ): KpiTile[] {
   const previous = readPreviousPeriod(summary);
   const hasTokenBreakdown = readTokenBreakdown(summary) !== undefined;
-  return [
+  const span = durationMetric(summary);
+  const tiles: KpiTile[] = [
     {
       id: "tokens",
       label: "Total tokens",
-      value: metricCount(summary.totalTokens, "tokens"),
-      hint: summary.totalTokens === undefined ? "Some sessions report no token counts" : undefined,
+      value: tokenMetric(summary),
+      hint:
+        summary.tokenCompleteness === "complete"
+          ? undefined
+          : "Some requests report no token total",
       delta: delta(summary.totalTokens, previous?.totalTokens),
       breakdown: tokenBreakdownItems(summary),
       tone: hasTokenBreakdown ? undefined : "muted",
@@ -257,26 +269,37 @@ function buildKpis(
       id: "sessions",
       label: "Sessions",
       value: metricExact(summary.sessions, "sessions"),
-      hint: "Session files parsed in this period",
+      hint: "Sessions with activity in this period",
       delta: delta(summary.sessions, previous?.sessions),
     },
     {
       id: "requests",
       label: "Requests",
       value: metricExact(summary.requests, "requests"),
-      hint:
-        summary.requests === undefined
-          ? "Not reported by every provider"
-          : "Model turns recorded by providers",
+      hint: "Model turns recorded across those sessions",
       delta: delta(summary.requests, previous?.requests),
     },
     {
       id: "span",
       label: "Session span",
-      value: metricDuration(summary.durationMs),
-      hint: "Sum of first-to-last event per session, not billed time",
+      value: span.value,
+      hint: span.hint,
+      tone: summary.durationCompleteness === "complete" ? undefined : "muted",
       delta: delta(summary.durationMs, previous?.durationMs),
     },
+  ];
+
+  if (pricing.enabled) {
+    tiles.push({
+      id: "cost",
+      label: "Est. cost",
+      value: costMetric(cost),
+      hint: "List API prices — subscription plans are not billed per token",
+      tone: cost.precision === "complete" ? undefined : "muted",
+    });
+  }
+
+  tiles.push(
     {
       id: "providers",
       label: "Active providers",
@@ -292,13 +315,14 @@ function buildKpis(
       hint: freshness.collectedAt ? freshness.detail : undefined,
       tone: freshness.stale ? "warning" : undefined,
     },
-  ];
+  );
+  return tiles;
 }
 
 function breakdownLabel(dimension: FilterDimension, key: string): string {
   if (key === UNKNOWN_GROUP) return "Unknown";
   if (dimension === "project") return truncate(projectDisplayLabel(key) ?? key, 48);
-  if (dimension === "model") return truncate(key, 48);
+  if (dimension === "model") return truncate(modelDisplayName(key) ?? key, 48);
   return key;
 }
 
@@ -307,6 +331,8 @@ function buildBreakdown(
   title: string,
   rows: AggregateRow[],
   query: DashboardQuery,
+  costs: Map<string, CostEstimate>,
+  pricing: PricingSettings,
   emptyMessage: string,
 ): BreakdownGroup {
   const selected = query.filters[dimension] ?? [];
@@ -315,27 +341,50 @@ function buildBreakdown(
     title,
     valueLabel: "Tokens",
     emptyMessage,
-    rows: rows.map<BreakdownRow>((row) => ({
-      key: row.label,
-      label: breakdownLabel(dimension, row.label),
-      value: metricCount(row.totalTokens, "tokens"),
-      percent: Number.isFinite(row.percent) ? row.percent : undefined,
-      percentDisplay: row.totalTokens === undefined ? UNAVAILABLE : formatPercent(row.percent),
-      sessions: row.sessions,
-      sessionsDisplay: pluralize(row.sessions, "session"),
-      active: selected.includes(row.label),
-      sortValue: row.totalTokens,
-    })),
+    rows: rows.map<BreakdownRow>((row) => {
+      const cost = costs.get(row.label);
+      return {
+        key: row.label,
+        label: breakdownLabel(dimension, row.label),
+        value: tokenMetric(row),
+        percent: row.percent,
+        percentDisplay: row.percent === undefined ? UNAVAILABLE : formatPercent(row.percent),
+        sessions: row.sessions,
+        sessionsDisplay: pluralize(row.sessions, "session"),
+        active: selected.includes(row.label),
+        cost: pricing.enabled && cost ? costMetric(cost) : undefined,
+        sortValue: row.totalTokens ?? row.knownTotalTokens,
+      };
+    }),
   };
 }
 
-function sessionRow(record: UsageRecord): SessionRow {
-  const started = new Date(record.timestamp).getTime();
-  const ended =
-    Number.isFinite(started) && record.durationMs !== undefined
-      ? new Date(started + record.durationMs).toISOString()
-      : undefined;
+/** Distinct models observed in a session, named from the pricing catalogue. */
+function sessionModels(record: UsageRecord): string[] {
+  const models = new Set<string>();
+  for (const segment of record.segments) {
+    if (segment.model) models.add(modelDisplayName(segment.model) ?? segment.model);
+  }
+  return [...models].sort();
+}
+
+function sessionRow(
+  record: UsageRecord,
+  usage: AggregateRow | undefined,
+  cost: CostEstimate | undefined,
+  pricing: PricingSettings,
+): SessionRow {
   const project = projectDisplayLabel(record.project);
+  const models = sessionModels(record);
+  const modelsMetric =
+    models.length === 0
+      ? unavailable("No segment in this session reported a model")
+      : models.length === 1
+        ? metricText(truncate(models[0] ?? "", 36), models[0])
+        : known(`${models.length} models`, models.join(", "));
+  const tokens = usage
+    ? tokenMetric(usage)
+    : unavailable("No token total was reported for this session in this period");
   return {
     id: record.sessionId,
     providerId: record.provider,
@@ -343,36 +392,53 @@ function sessionRow(record: UsageRecord): SessionRow {
     project: project
       ? metricText(truncate(project, 40), project)
       : unavailable("Project unavailable"),
-    models: record.model
-      ? metricText(truncate(record.model, 36), record.model)
-      : unavailable("Model unavailable"),
-    startedAt: record.timestamp,
-    started: formatDateTime(record.timestamp),
-    ended: formatDateTime(ended),
+    models: modelsMetric,
+    modelList: models,
+    startedAt: record.startedAt,
+    started: formatDateTime(record.startedAt),
+    ended: formatDateTime(record.endedAt),
     relative: "",
     duration: metricDuration(record.durationMs),
     requests: metricExact(record.requestCount, "requests"),
-    tokens: metricCount(knownTokenTotal(record.tokens), "tokens"),
+    tokens,
+    cost: pricing.enabled && cost ? costMetric(cost) : undefined,
     details: [
-      { label: "Input", value: metricExact(record.tokens.input, "tokens") },
-      { label: "Output", value: metricExact(record.tokens.output, "tokens") },
-      { label: "Cached", value: metricExact(record.tokens.cached, "tokens") },
-      { label: "Reasoning", value: metricExact(record.tokens.reasoning, "tokens") },
+      { label: "Input", value: metricExact(record.tokens.inputTokens, "tokens") },
+      { label: "Output", value: metricExact(record.tokens.outputTokens, "tokens") },
+      { label: "Cached (of input)", value: metricExact(record.tokens.cachedTokens, "tokens") },
+      {
+        label: "Reasoning (of output)",
+        value: metricExact(record.tokens.reasoningTokens, "tokens"),
+      },
     ],
     sortKeys: {
-      started: Number.isFinite(started) ? started : undefined,
+      started: Number.isFinite(new Date(record.startedAt).getTime())
+        ? new Date(record.startedAt).getTime()
+        : undefined,
       provider: providerDisplayName(record.provider),
       duration: record.durationMs,
       requests: record.requestCount,
-      tokens: knownTokenTotal(record.tokens),
+      tokens: usage?.totalTokens ?? usage?.knownTotalTokens,
+      cost: cost?.amount,
     },
   };
 }
 
-function buildSessions(records: UsageRecord[], now: Date): SessionsViewModel {
+function buildSessions(
+  records: UsageRecord[],
+  usage: Map<string, AggregateRow>,
+  costs: Map<string, CostEstimate>,
+  pricing: PricingSettings,
+  now: Date,
+): SessionsViewModel {
   const rows = records.slice(0, MAX_SESSION_ROWS).map((record) => {
-    const row = sessionRow(record);
-    const started = record.timestamp ? new Date(record.timestamp).getTime() : Number.NaN;
+    const row = sessionRow(
+      record,
+      usage.get(record.sessionId),
+      costs.get(record.sessionId),
+      pricing,
+    );
+    const started = new Date(record.startedAt).getTime();
     return {
       ...row,
       relative: Number.isFinite(started) ? formatRelative(started, now.getTime()) : UNAVAILABLE,
@@ -459,8 +525,9 @@ function resolveState(
   const { data, collecting, collectedAt } = context;
   if (collecting && !collectedAt && data.totalRecords === 0) return "loading";
   if (cards.length === 0) return "welcome";
-  if (cards.every((card) => card.kind === "error" || card.kind === "permission-denied"))
+  if (cards.every((card) => card.kind === "error" || card.kind === "permission-denied")) {
     return "error";
+  }
   if (data.totalRecords === 0) {
     return cards.every((card) => card.kind === "not-detected") ? "no-providers" : "no-data";
   }
@@ -566,13 +633,16 @@ function buildNotices(
       actions: [DIAGNOSTICS, SETTINGS],
     });
   }
-  if (summary.sessions > 0 && summary.totalTokens === undefined) {
+  if (summary.sessions > 0 && summary.tokenCompleteness !== "complete") {
     notices.push({
       id: "unknown-tokens",
       tone: "info",
-      title: "Token totals are incomplete",
+      title:
+        summary.tokenCompleteness === "unavailable"
+          ? "Token totals are unavailable"
+          : "Token totals are incomplete",
       detail:
-        "At least one session in this period does not report token counts, so totals are shown as unavailable instead of zero.",
+        "At least one request in this period does not report a token total. Totals are shown as a lower bound or as unavailable, never as zero.",
       actions: [DIAGNOSTICS],
     });
   }
@@ -599,7 +669,30 @@ function buildFilterChips(query: DashboardQuery): FilterChip[] {
   return chips;
 }
 
-function buildCapabilities(summary: AnalyticsSummary): DashboardCapabilities {
+function buildPricing(
+  pricing: PricingSettings,
+  cost: CostEstimate,
+  summary: AnalyticsSummary,
+): PricingViewModel {
+  const caveats = pricing.enabled ? [...cost.reasons] : [];
+  if (pricing.enabled && cost.unpricedModels.length > 0) {
+    caveats.push(
+      `No published rate for ${cost.unpricedModels
+        .map((model) => modelDisplayName(model) ?? model)
+        .join(", ")}.`,
+    );
+  }
+  return {
+    enabled: pricing.enabled,
+    label: "Est. cost",
+    disclosure:
+      "Estimated from published list API prices. Not a bill: subscription plans, negotiated rates, partner platforms and batch discounts are not applied.",
+    asOf: `Anthropic rates as of ${PRICING_SOURCES.anthropic.asOf}, OpenAI rates as of ${PRICING_SOURCES.openai.asOf}.`,
+    caveats: summary.sessions === 0 ? [] : caveats,
+  };
+}
+
+function buildCapabilities(summary: AnalyticsSummary, cost: CostEstimate): DashboardCapabilities {
   return {
     comparison: readPreviousPeriod(summary) !== undefined,
     customRange: false,
@@ -608,17 +701,41 @@ function buildCapabilities(summary: AnalyticsSummary): DashboardCapabilities {
       dailyMetricAvailable(summary, metric),
     ),
     tokenSeries: tokenSeriesAvailable(summary),
+    cost: cost.amount !== undefined,
   };
 }
+
+const segmentOf = (context: SegmentContext) => context.segment;
 
 /** Builds the complete, render-ready dashboard model. Pure and side-effect free. */
 export function buildDashboardViewModel(context: DashboardContext): DashboardViewModel {
   const now = context.now ?? new Date();
   const summary = context.data.summary;
+  const contexts = context.data.contexts;
+  const pricing = context.pricing;
+  const options: CostOptions = { overrides: pricing.overrides };
+
+  const cost = pricing.enabled
+    ? estimateCost(contexts.map(segmentOf), options)
+    : {
+        precision: "unavailable" as const,
+        pricedSegments: 0,
+        totalSegments: 0,
+        unpricedModels: [],
+        reasons: [],
+      };
+  const costsBy = (
+    keyOf: (item: SegmentContext) => string | undefined,
+  ): Map<string, CostEstimate> =>
+    pricing.enabled
+      ? estimateCostByKey(contexts, segmentOf, keyOf, UNKNOWN_GROUP, options)
+      : new Map();
+
   const cards = buildProviderCards(context.statuses);
   const freshness = buildFreshness(context.collectedAt, context.collecting, now);
   const state = resolveState(context, cards, summary);
   const activeProviders = summary.providers.map((row) => row.label);
+
   return {
     brand: { name: "Agentstat", tagline: "Local usage analytics for coding agents" },
     state,
@@ -631,14 +748,16 @@ export function buildDashboardViewModel(context: DashboardContext): DashboardVie
       title: PERIOD_LABELS[id].long,
       selected: id === context.query.period,
     })),
-    kpis: buildKpis(summary, freshness, activeProviders),
-    chart: buildChart(summary, context.query, now),
+    kpis: buildKpis(summary, freshness, activeProviders, cost, pricing),
+    chart: buildChart(summary, context.query),
     breakdowns: [
       buildBreakdown(
         "provider",
         "Providers",
         context.data.facets.provider,
         context.query,
+        costsBy(({ record }) => providerDisplayName(record.provider)),
+        pricing,
         "No provider reported usage.",
       ),
       buildBreakdown(
@@ -646,6 +765,8 @@ export function buildDashboardViewModel(context: DashboardContext): DashboardVie
         "Models",
         context.data.facets.model,
         context.query,
+        costsBy(({ segment }) => segment.model),
+        pricing,
         "No model information is available.",
       ),
       buildBreakdown(
@@ -653,14 +774,23 @@ export function buildDashboardViewModel(context: DashboardContext): DashboardVie
         "Projects",
         context.data.facets.project,
         context.query,
+        costsBy(({ record }) => record.project),
+        pricing,
         "No project information is available.",
       ),
     ],
     filters: buildFilterChips(context.query),
-    sessions: buildSessions(context.data.sessions, now),
+    sessions: buildSessions(
+      context.data.sessions,
+      context.data.sessionUsage,
+      costsBy(({ record }) => record.sessionId),
+      pricing,
+      now,
+    ),
     providers: cards,
     notices: buildNotices(state, freshness, cards, summary),
-    capabilities: buildCapabilities(summary),
+    pricing: buildPricing(pricing, cost, summary),
+    capabilities: buildCapabilities(summary, cost),
   };
 }
 

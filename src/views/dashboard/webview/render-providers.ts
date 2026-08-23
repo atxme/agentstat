@@ -3,6 +3,25 @@ import type { RenderContext } from "./context";
 import { h } from "./dom";
 import { metricNode } from "./metric";
 
+/**
+ * States what the cost figures mean wherever they appear. Shown next to the
+ * sources so the disclosure sits with the data provenance.
+ */
+function pricingNote(context: RenderContext): HTMLElement | null {
+  const { pricing } = context.model;
+  if (!pricing.enabled) return null;
+  return h(
+    "p",
+    { class: "pricing-note" },
+    h("strong", { text: `${pricing.label}: ` }),
+    h("span", { text: pricing.disclosure }),
+    h("span", { class: "pricing-note-meta", text: ` ${pricing.asOf}` }),
+    pricing.caveats.length > 0
+      ? h("span", { class: "pricing-note-meta", text: ` ${pricing.caveats.join(" ")}` })
+      : null,
+  );
+}
+
 export function renderProviders(context: RenderContext): HTMLElement {
   const { providers } = context.model;
   return h(
@@ -46,6 +65,7 @@ export function renderProviders(context: RenderContext): HTMLElement {
               ),
             ),
           ),
+      pricingNote(context),
     ),
   );
 }

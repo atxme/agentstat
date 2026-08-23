@@ -1,36 +1,31 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderStatus, UsageRecord } from "../src/domain/usage";
 import { summarize } from "../src/services/analytics/analytics";
+import { estimateCost } from "../src/services/analytics/cost";
 import { buildSummaryTree, type SummaryNode } from "../src/views/sidebar/summary-model";
 import { STALE_AFTER_MS } from "../src/views/shared/freshness";
+import { record as makeRecord, segment, status as makeStatus } from "./helpers/usage";
 
 const NOW = new Date("2026-03-10T12:00:00.000Z");
 
-const record: UsageRecord = {
-  provider: "codex",
+const record: UsageRecord = makeRecord({
   sessionId: "a",
-  timestamp: "2026-03-10T09:00:00.000Z",
-  model: "gpt-5-codex",
-  project: "/home/alice/api",
-  tokens: { total: 12_500 },
-  requestCount: 4,
-  durationMs: 900_000,
-};
+  segments: [
+    segment({ model: "gpt-5-codex", inputTokens: 10_000, cachedTokens: 0, outputTokens: 2_500 }),
+  ],
+});
 
-const status: ProviderStatus = {
-  provider: "codex",
-  displayName: "Codex",
-  detected: true,
-  available: true,
+const status: ProviderStatus = makeStatus({
   message: "1 local session file found",
   recordCount: 1,
-};
+});
 
 function tree(options: {
   records?: UsageRecord[];
   statuses?: ProviderStatus[];
   collectedAt?: string;
   collecting?: boolean;
+  cost?: boolean;
 }): SummaryNode[] {
   const records = options.records ?? [record];
   const statuses = options.statuses ?? [status];
@@ -40,6 +35,7 @@ function tree(options: {
     collectedAt: options.collectedAt,
     collecting: options.collecting ?? false,
     periodLabel: "Last 7 days",
+    cost: options.cost ? estimateCost(records.flatMap((entry) => entry.segments)) : undefined,
     now: NOW,
   });
 }
@@ -66,21 +62,42 @@ describe("sidebar summary tree", () => {
       description: "12.5K",
       command: "agentstat.openDashboard",
     });
+    expect(child(nodes, "overview", "cost")).toBeUndefined();
     expect(child(nodes, "providers", "provider:codex")).toMatchObject({
       description: "1 session",
       icon: "pass-filled",
     });
   });
 
+  it("shows an estimated cost when pricing is enabled", () => {
+    const nodes = tree({ collectedAt: NOW.toISOString(), cost: true });
+    // 10k input at $1.25/M plus 2.5k output at $10/M.
+    expect(child(nodes, "overview", "cost")?.description).toBe("$0.04");
+  });
+
   it("shows unavailable metrics as unavailable", () => {
     const nodes = tree({
-      records: [{ ...record, tokens: {}, requestCount: undefined, durationMs: undefined }],
+      records: [makeRecord({ segments: [segment({ model: "gpt-5-codex", cachedTokens: 5 })] })],
       collectedAt: NOW.toISOString(),
     });
-    for (const id of ["tokens", "requests", "span"]) {
-      expect(child(nodes, "overview", id)?.description).toBe("—");
-      expect(child(nodes, "overview", id)?.iconColor).toBe("disabledForeground");
-    }
+    expect(child(nodes, "overview", "tokens")?.description).toBe("—");
+    expect(child(nodes, "overview", "tokens")?.iconColor).toBe("disabledForeground");
+  });
+
+  it("shows a lower bound rather than an exact total when totals are partial", () => {
+    const nodes = tree({
+      records: [
+        makeRecord({
+          segments: [
+            segment({ model: "gpt-5-codex", inputTokens: 80, outputTokens: 20 }),
+            segment({ model: "gpt-5-codex", cachedTokens: 5 }),
+          ],
+        }),
+      ],
+      collectedAt: NOW.toISOString(),
+    });
+    expect(child(nodes, "overview", "tokens")?.description).toBe("≥ 100");
+    expect(child(nodes, "overview", "tokens")?.iconColor).toBe("disabledForeground");
   });
 
   it("warns when the last collection is stale", () => {

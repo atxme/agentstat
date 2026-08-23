@@ -1,6 +1,7 @@
 import type { DashboardViewModel, FilterDimension } from "../types";
 
-export type SessionSortColumn = "started" | "provider" | "duration" | "requests" | "tokens";
+export type SessionSortColumn =
+  "started" | "provider" | "duration" | "requests" | "tokens" | "cost";
 export type SortDirection = "asc" | "desc";
 export type BreakdownSort = "value" | "sessions" | "label";
 

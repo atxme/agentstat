@@ -60,6 +60,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ),
   );
 
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      // Cost settings only affect presentation, so re-render without recollecting.
+      if (!event.affectsConfiguration("agentstat.pricing")) return;
+      summary.refresh();
+      void dashboard.render();
+    }),
+  );
+
   // Keep startup light: cached data is available immediately and fresh collection is deferred.
   setTimeout(() => {
     void collect()

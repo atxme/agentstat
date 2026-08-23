@@ -1168,6 +1168,56 @@ th[aria-sort="descending"] .sort-indicator {
   }
 }
 
+/* ---------------------------------------------------------------- partial values */
+
+/* A value that is real but incomplete: a lower bound or an estimate. It keeps
+   full contrast — only the marker and a subtle underline say "not exact". */
+.is-partial {
+  text-decoration: underline dotted currentColor 1px;
+  text-underline-offset: 3px;
+}
+
+.breakdown-row-cost {
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-bar.is-partial .chart-bar-fill {
+  background: linear-gradient(
+    to top,
+    var(--ag-accent) 0%,
+    var(--ag-accent) 60%,
+    color-mix(in srgb, var(--ag-accent) 45%, transparent) 100%
+  );
+  border-top: 1px dashed var(--ag-accent);
+}
+
+.chart-legend-swatch.is-partial {
+  background: linear-gradient(
+    to top,
+    var(--ag-accent) 0%,
+    color-mix(in srgb, var(--ag-accent) 40%, transparent) 100%
+  );
+  border-top: 1px dashed var(--ag-accent);
+}
+
+.pricing-note {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ag-border);
+  color: var(--ag-muted);
+  font-size: var(--ag-size-xs);
+  line-height: 1.5;
+}
+
+.pricing-note strong {
+  color: var(--ag-fg);
+  font-weight: 600;
+}
+
+.pricing-note-meta {
+  opacity: 0.85;
+}
+
 /* ---------------------------------------------------------------- inputs */
 
 .panel-select-wrap,

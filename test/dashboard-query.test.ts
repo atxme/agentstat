@@ -1,21 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { ProviderStatus, UsageRecord } from "../src/domain/usage";
+import type { ProviderStatus } from "../src/domain/usage";
 import { buildDashboardData, selectRecords } from "../src/views/dashboard/query";
 import type { DashboardQuery } from "../src/views/dashboard/types";
+import { record, segment } from "./helpers/usage";
 
 const NOW = new Date("2026-03-10T12:00:00.000Z");
-
-const record = (overrides: Partial<UsageRecord>): UsageRecord => ({
-  provider: "codex",
-  sessionId: "session",
-  timestamp: "2026-03-10T09:00:00.000Z",
-  model: "gpt-5-codex",
-  project: "/home/alice/api",
-  tokens: { input: 80, output: 20, cached: 0, reasoning: 0, total: 100 },
-  requestCount: 3,
-  durationMs: 600_000,
-  ...overrides,
-});
 
 const query = (overrides: Partial<DashboardQuery> = {}): DashboardQuery => ({
   period: "7d",
@@ -26,19 +15,19 @@ const query = (overrides: Partial<DashboardQuery> = {}): DashboardQuery => ({
 
 const statuses: ProviderStatus[] = [];
 
-describe("dashboard query", () => {
-  const records = [
-    record({ sessionId: "a" }),
-    record({
-      sessionId: "b",
-      provider: "claude",
-      model: "claude-sonnet-5",
-      project: "-home-alice-web",
-    }),
-    record({ sessionId: "c", model: "gpt-5-codex", project: "/home/alice/api" }),
-  ];
+const records = [
+  record({ sessionId: "a" }),
+  record({
+    sessionId: "b",
+    provider: "claude",
+    project: "-home-alice-web",
+    segments: [segment({ model: "claude-sonnet-5", inputTokens: 40, outputTokens: 10 })],
+  }),
+  record({ sessionId: "c" }),
+];
 
-  it("returns every record when no filter is active", () => {
+describe("dashboard query", () => {
+  it("returns every session when no filter is active", () => {
     expect(selectRecords(records, query())).toHaveLength(3);
   });
 
@@ -62,9 +51,43 @@ describe("dashboard query", () => {
   });
 
   it("groups missing values under Unknown", () => {
-    const anonymous = [record({ model: undefined, project: undefined })];
+    const anonymous = [record({ project: undefined, segments: [segment({ model: undefined })] })];
     expect(selectRecords(anonymous, query({ filters: { model: ["Unknown"] } }))).toHaveLength(1);
     expect(selectRecords(anonymous, query({ filters: { project: ["Unknown"] } }))).toHaveLength(1);
+  });
+
+  it("matches a multi-model session on any of its models", () => {
+    const mixed = [
+      record({
+        sessionId: "mixed",
+        segments: [
+          segment({ model: "gpt-5-codex", inputTokens: 100, outputTokens: 10 }),
+          segment({ model: "claude-opus-5", inputTokens: 50, outputTokens: 5 }),
+        ],
+      }),
+    ];
+    expect(selectRecords(mixed, query({ filters: { model: ["claude-opus-5"] } }))).toHaveLength(1);
+  });
+
+  it("narrows a multi-model session to the filtered model's segments", () => {
+    const mixed = record({
+      sessionId: "mixed",
+      segments: [
+        segment({ model: "gpt-5-codex", inputTokens: 100, outputTokens: 10 }),
+        segment({ model: "claude-opus-5", inputTokens: 50, outputTokens: 5 }),
+      ],
+    });
+    const [narrowed] = selectRecords([mixed], query({ filters: { model: ["gpt-5-codex"] } }));
+    expect(narrowed?.segments.map((item) => item.model)).toEqual(["gpt-5-codex"]);
+    expect(narrowed?.requestCount).toBe(1);
+    // The wall-clock span covers both models, so it is not attributed to one.
+    expect(narrowed?.durationMs).toBeUndefined();
+  });
+
+  it("keeps the whole session when the model filter excludes nothing", () => {
+    const single = record({ sessionId: "single" });
+    const [kept] = selectRecords([single], query({ filters: { model: ["gpt-5-codex"] } }));
+    expect(kept?.durationMs).toBe(600_000);
   });
 
   it("keeps the other options of a filtered dimension visible", () => {
@@ -81,16 +104,31 @@ describe("dashboard query", () => {
     expect(data.facets.model.map((row) => row.label)).toEqual(["gpt-5-codex"]);
   });
 
-  it("returns sessions of the period, newest first, and counts the unfiltered set", () => {
+  it("returns sessions of the period, newest first, with their in-period segments", () => {
     const data = buildDashboardData(
-      [...records, record({ sessionId: "old", timestamp: "2025-01-01T00:00:00.000Z" })],
+      [
+        ...records,
+        record({
+          sessionId: "old",
+          startedAt: "2025-01-01T00:00:00.000Z",
+          endedAt: "2025-01-01T01:00:00.000Z",
+          segments: [segment({ timestamp: "2025-01-01T00:30:00.000Z", model: "gpt-5-codex" })],
+        }),
+      ],
       statuses,
       query(),
       NOW,
     );
     expect(data.totalRecords).toBe(4);
     expect(data.sessions.map((item) => item.sessionId)).not.toContain("old");
-    const timestamps = data.sessions.map((item) => item.timestamp);
-    expect([...timestamps].sort().reverse()).toEqual(timestamps);
+    const ends = data.sessions.map((item) => item.endedAt);
+    expect([...ends].sort().reverse()).toEqual(ends);
+    expect(data.contexts).toHaveLength(3);
+  });
+
+  it("exposes period-scoped token totals per session", () => {
+    const data = buildDashboardData(records, statuses, query(), NOW);
+    expect(data.sessionUsage.get("a")?.totalTokens).toBe(100);
+    expect(data.sessionUsage.get("b")?.totalTokens).toBe(50);
   });
 });
