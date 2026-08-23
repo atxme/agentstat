@@ -6,6 +6,7 @@ import type { UsageCache } from "./storage/cache";
 export class UsageService {
   private records: UsageRecord[] = [];
   private statuses: ProviderStatus[] = [];
+  private lastCollectedAt: string | undefined;
 
   constructor(
     private readonly providers: UsageProvider[],
@@ -43,6 +44,7 @@ export class UsageService {
     );
     this.records = results.flatMap((result) => result.records);
     this.statuses = results.map((result) => result.status);
+    this.lastCollectedAt = new Date().toISOString();
     await this.cache.write(this.records, this.statuses);
   }
 
@@ -52,5 +54,15 @@ export class UsageService {
 
   getStatuses(): ProviderStatus[] {
     return this.statuses;
+  }
+
+  /** Normalized records, exposed so views can scope a summary without re-parsing. */
+  getRecords(): UsageRecord[] {
+    return this.records;
+  }
+
+  /** ISO time of the last completed collection, or `undefined` before the first one. */
+  getLastCollectedAt(): string | undefined {
+    return this.lastCollectedAt;
   }
 }
