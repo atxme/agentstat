@@ -19,6 +19,8 @@ When present in local provider data, Agentstat shows total tokens, sessions, pro
 
 Provider files are read-only. Agentstat parses only metadata needed for aggregation and never stores prompt text, response text, source code, credentials, API keys, or environment secrets. The normalized cache is stored in VS Code global storage, outside repositories, and can be rebuilt or discarded at any time. No data leaves the machine.
 
+Source paths are not stored in the normalized cache. Project paths are reduced to a basename before persistence. The cache keeps a versioned snapshot and a path-hash index per provider so unchanged files do not need to be parsed again.
+
 The extension does not read Codex or Claude browser databases, account files, billing APIs, or desktop-app databases. It also does not estimate cost or quota usage.
 
 ## Development
@@ -34,6 +36,8 @@ The build bundles the extension and creates `agentstat-<version>.vsix` at the re
 
 Press `F5` in VS Code to launch an Extension Development Host. Open the Command Palette and run **Agentstat: Open Dashboard**.
 
+Provider paths support `~` and use VS Code's machine setting scope so they are not Settings-Synced to unrelated hosts. Providers can be disabled individually, and configuration changes take effect without reloading the window. **Agentstat: Clear Cache** removes normalized snapshots; **Agentstat: Rebuild Index** reparses provider files without deleting the last valid snapshot first.
+
 ## Release
 
 Every push to `main` runs the [release workflow](.github/workflows/release.yml). It validates the repository, assigns the next patch version, builds and retains a `.vsix` artifact, publishes that exact package to the Visual Studio Marketplace through GitHub Actions OIDC, and attaches it to a GitHub Release. Re-running the same commit reuses its existing version and release.
@@ -42,14 +46,14 @@ Configure a trusted publisher policy for the `atxme/agentstat` repository and th
 
 ## Architecture
 
-Provider discovery finds read-only source files. Provider adapters parse their formats into the provider-independent `UsageRecord` model. `UsageService` isolates provider failures and writes a recoverable normalized cache. Analytics aggregates records by period, provider, model, project, and day. The dashboard and Activity Bar summary consume only normalized aggregates and safe session metadata.
+Provider discovery finds read-only source files. Provider adapters parse their formats into the provider-independent `UsageRecord` model and expose structured diagnostics. A registry describes provider names and capabilities. `UsageService` coalesces refreshes, isolates provider failures, and transactionally retains the last valid per-provider snapshot. Analytics aggregates records by period, provider, model, project, and day. The dashboard and Activity Bar summary consume only normalized aggregates and safe session metadata.
 
 ## Current limitations
 
-- Provider file formats can evolve; malformed or unsupported sessions are skipped and logged to the **Agentstat** output channel.
+- Provider file formats can evolve; malformed or unsupported sessions are isolated and reported through sanitized diagnostics in the **Agentstat** output channel.
 - The extension does not attempt to reconstruct usage from desktop-app SQLite databases.
 - Cost, quota limits, reasoning tokens, and cached-token semantics are shown only when the provider writes reliable local fields.
-- A refresh currently reparses discovered provider files. The cache protects the dashboard from startup work and is designed for future file-signature-based incremental collection.
+- Very large active JSONL sessions are still parsed as complete files when their size or modification time changes; collection remains asynchronous and concurrency-limited.
 
 ## Marketplace configuration
 
