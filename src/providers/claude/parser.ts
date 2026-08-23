@@ -1,12 +1,17 @@
 import { basename } from "node:path";
-import type { TokenUsage, UsageRecord } from "../../domain/usage";
+import {
+  buildUsageRecord,
+  normalizeTokenUsage,
+  type TokenUsage,
+  type UsageRecord,
+  type UsageSegment,
+} from "../../domain/usage";
 import {
   firstNumber,
   firstString,
   isoTimestamp,
   isRecord,
   parseJsonLines,
-  sumKnown,
 } from "../../utils/jsonl";
 
 function usageFrom(value: unknown): TokenUsage | undefined {
@@ -18,24 +23,27 @@ function usageFrom(value: unknown): TokenUsage | undefined {
     value.cacheCreationInputTokens,
   );
   const cacheRead = firstNumber(value.cache_read_input_tokens, value.cacheReadInputTokens);
-  const cached = sumKnown([cacheCreated, cacheRead]);
-  if ([input, output, cached].every((item) => item === undefined)) return undefined;
-  return {
-    input,
-    output,
-    cached,
-    total: sumKnown([input, output, cached]),
-  };
+  const cached =
+    cacheCreated !== undefined && cacheRead !== undefined ? cacheCreated + cacheRead : undefined;
+  const normalizedInput = input !== undefined && cached !== undefined ? input + cached : undefined;
+  const outputDetailsValue = value.output_tokens_details ?? value.outputTokensDetails;
+  const outputDetails = isRecord(outputDetailsValue) ? outputDetailsValue : undefined;
+  return normalizeTokenUsage({
+    inputTokens: normalizedInput,
+    outputTokens: output,
+    cachedTokens: cached,
+    reasoningTokens: firstNumber(
+      value.reasoning_tokens,
+      value.reasoningTokens,
+      outputDetails?.thinking_tokens,
+      outputDetails?.thinkingTokens,
+    ),
+    totalTokens: firstNumber(value.total_tokens, value.totalTokens),
+  });
 }
 
 function sessionIdFromPath(path: string): string {
   return basename(path).replace(/\.jsonl$/, "");
-}
-
-function addOptional(current: number | undefined, next: number | undefined): number | undefined {
-  if (current === undefined) return next;
-  if (next === undefined) return current;
-  return current + next;
 }
 
 function projectLabel(path: string): string | undefined {
@@ -44,17 +52,26 @@ function projectLabel(path: string): string | undefined {
   return index >= 0 ? parts[index + 1] : undefined;
 }
 
+function stableSegmentId(
+  entry: Record<string, unknown>,
+  message: Record<string, unknown> | undefined,
+  timestamp: string,
+  model: string | undefined,
+  tokens: TokenUsage,
+): string {
+  const messageId = firstString(entry.id, message?.id);
+  return messageId
+    ? `message:${messageId}`
+    : `assistant:${timestamp}:${model ?? ""}:${JSON.stringify(tokens)}`;
+}
+
 export function parseClaudeSession(content: string, sourcePath: string): UsageRecord | undefined {
   const entries = parseJsonLines(content).filter(isRecord);
   let sessionId = sessionIdFromPath(sourcePath);
-  let timestamp: string | undefined;
-  let project = projectLabel(sourcePath);
-  let model: string | undefined;
+  let project: string | undefined;
   let firstTime: number | undefined;
   let lastTime: number | undefined;
-  let requestCount = 0;
-  const seenMessageIds = new Set<string>();
-  const tokens: TokenUsage = {};
+  const segments: UsageSegment[] = [];
 
   for (const entry of entries) {
     const entryTime = isoTimestamp(entry.timestamp ?? entry.ts);
@@ -62,41 +79,28 @@ export function parseClaudeSession(content: string, sourcePath: string): UsageRe
       const millis = new Date(entryTime).getTime();
       firstTime = firstTime === undefined ? millis : Math.min(firstTime, millis);
       lastTime = lastTime === undefined ? millis : Math.max(lastTime, millis);
-      timestamp ??= entryTime;
     }
     sessionId = firstString(entry.sessionId, entry.session_id, sessionId) ?? sessionId;
     project ??= firstString(entry.cwd, entry.project);
 
-    if (entry.type !== "assistant") continue;
+    if (entry.type !== "assistant" || !entryTime) continue;
     const message = isRecord(entry.message) ? entry.message : undefined;
-    const messageId = firstString(entry.id, message?.id);
-    if (messageId) {
-      if (seenMessageIds.has(messageId)) continue;
-      seenMessageIds.add(messageId);
-    }
-    const usage = usageFrom(message?.usage ?? entry.usage);
-    if (!usage) continue;
-    requestCount += 1;
-    model ??= firstString(message?.model, entry.model);
-    tokens.input = addOptional(tokens.input, usage.input);
-    tokens.output = addOptional(tokens.output, usage.output);
-    tokens.cached = addOptional(tokens.cached, usage.cached);
-    tokens.total = addOptional(tokens.total, usage.total);
+    const tokens = usageFrom(message?.usage ?? entry.usage);
+    if (!tokens) continue;
+    const model = firstString(message?.model, entry.model);
+    const id = stableSegmentId(entry, message, entryTime, model, tokens);
+    // Claude can repeat a streamed message id; the domain keeps the best final snapshot.
+    segments.push({ id, timestamp: entryTime, model, tokens });
   }
 
-  if (!timestamp || requestCount === 0) return undefined;
-  const record: UsageRecord = {
+  if (firstTime === undefined || lastTime === undefined) return undefined;
+  return buildUsageRecord({
     provider: "claude",
     sessionId,
-    timestamp,
-    model,
-    project,
-    tokens,
-    requestCount,
+    startedAt: new Date(firstTime).toISOString(),
+    endedAt: new Date(lastTime).toISOString(),
+    project: project ?? projectLabel(sourcePath),
+    segments,
     sourcePath,
-  };
-  if (firstTime !== undefined && lastTime !== undefined && lastTime >= firstTime) {
-    record.durationMs = lastTime - firstTime;
-  }
-  return record;
+  });
 }

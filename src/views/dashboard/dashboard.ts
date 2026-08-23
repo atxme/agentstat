@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { knownTokenTotal } from "../../domain/usage";
 import type { AnalyticsSummary, UsagePeriod } from "../../services/analytics/analytics";
 import type { UsageService } from "../../services/usage-service";
 
@@ -20,7 +21,7 @@ function dashboardData(summary: AnalyticsSummary): object {
       timestamp: record.timestamp,
       model: record.model,
       project: record.project,
-      tokens: record.tokens,
+      tokens: { ...record.tokens, total: knownTokenTotal(record.tokens) },
       durationMs: record.durationMs,
       requestCount: record.requestCount,
     })),
