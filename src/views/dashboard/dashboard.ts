@@ -14,6 +14,9 @@ function safeJson(value: unknown): string {
 function dashboardData(summary: AnalyticsSummary): object {
   return {
     ...summary,
+    providerLabels: Object.fromEntries(
+      summary.statuses.map((status) => [status.id, status.displayName]),
+    ),
     recent: summary.recent.map((record) => ({
       provider: record.provider,
       sessionId: record.sessionId,
@@ -29,13 +32,20 @@ function dashboardData(summary: AnalyticsSummary): object {
 
 export class DashboardController {
   private panel: vscode.WebviewPanel | undefined;
-  private period: UsagePeriod = "7d";
+  private period: UsagePeriod;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly service: UsageService,
     private readonly onRefresh: () => Promise<void>,
-  ) {}
+    defaultPeriod: UsagePeriod = "7d",
+  ) {
+    this.period = defaultPeriod;
+  }
+
+  setDefaultPeriod(period: UsagePeriod): void {
+    this.period = period;
+  }
 
   async open(): Promise<void> {
     if (this.panel) {
@@ -102,8 +112,8 @@ export class DashboardController {
     const sections = (title, items, empty) => '<section><h2>' + title + '</h2>' + (items.length ? '<div class="bars">' + items.slice(0, 6).map(row).join('') + '</div>' : '<div class="empty">' + empty + '</div>') + '</section>';
     const maxDaily = Math.max(...data.daily.map((item) => item.totalTokens || 0), 1);
     const chart = data.daily.length ? data.daily.map((item) => '<div class="day" title="' + esc(item.day) + ': ' + fmt(item.totalTokens) + ' tokens"><div class="column" style="height:' + Math.max(2, ((item.totalTokens || 0) / maxDaily) * 96) + 'px"></div><span>' + esc(item.day.slice(5)) + '</span></div>').join('') : '<div class="empty">No token usage available for this period.</div>';
-    const recent = data.recent.length ? '<table><thead><tr><th>Provider</th><th>Model</th><th>Project</th><th>When</th><th class="right">Tokens</th></tr></thead><tbody>' + data.recent.map((item) => '<tr><td>' + esc(item.provider === 'codex' ? 'Codex' : 'Claude Code') + '</td><td>' + esc(item.model || 'Unknown') + '</td><td>' + esc(item.project || 'Unknown') + '</td><td>' + esc(new Date(item.timestamp).toLocaleString()) + '</td><td class="right">' + fmt(item.tokens.total) + '</td></tr>').join('') + '</tbody></table>' : '<div class="empty">No sessions were found in this period.</div>';
-    app.innerHTML = '<div class="header"><div><h1>Agentstat</h1><p class="muted">Local usage analytics for coding agents</p></div><div class="toolbar"><button class="secondary period-' + data.period + '" data-period="today">Today</button><button class="secondary period-' + data.period + '" data-period="7d">7 days</button><button class="secondary period-' + data.period + '" data-period="30d">30 days</button><button class="secondary period-' + data.period + '" data-period="all">All time</button><button id="refresh">Refresh</button></div></div><div class="grid"><div class="card"><div class="label">Total tokens</div><div class="value">' + fmt(data.totalTokens) + '</div></div><div class="card"><div class="label">Sessions</div><div class="value">' + fmt(data.sessions) + '</div></div><div class="card"><div class="label">Agent time</div><div class="value">' + duration(data.durationMs) + '</div></div><div class="card"><div class="label">Providers used</div><div class="value">' + fmt(data.providerCount) + '</div></div></div><div class="layout"><section class="full"><h2>Usage over time</h2><div class="chart">' + chart + '</div></section>' + sections('Provider breakdown', data.providers, 'No provider usage available.') + sections('Models', data.models, 'Model information is unavailable.') + sections('Projects', data.projects, 'Project information is unavailable.') + '<section class="full"><h2>Recent sessions</h2>' + recent + '</section><section class="full"><h2>Source status</h2>' + data.statuses.map((status) => '<div class="status"><span>' + esc(status.displayName) + '</span><span class="' + (status.available ? 'ok' : status.detected ? 'warn' : 'muted') + '">' + esc(status.message) + '</span></div>').join('') + '</section></div>';
+    const recent = data.recent.length ? '<table><thead><tr><th>Provider</th><th>Model</th><th>Project</th><th>When</th><th class="right">Tokens</th></tr></thead><tbody>' + data.recent.map((item) => '<tr><td>' + esc(data.providerLabels[item.provider] || item.provider) + '</td><td>' + esc(item.model || 'Unknown') + '</td><td>' + esc(item.project || 'Unknown') + '</td><td>' + esc(new Date(item.timestamp).toLocaleString()) + '</td><td class="right">' + fmt(item.tokens.total) + '</td></tr>').join('') + '</tbody></table>' : '<div class="empty">No sessions were found in this period.</div>';
+    app.innerHTML = '<div class="header"><div><h1>Agentstat</h1><p class="muted">Local usage analytics for coding agents</p></div><div class="toolbar"><button class="secondary period-' + data.period + '" data-period="today">Today</button><button class="secondary period-' + data.period + '" data-period="7d">7 days</button><button class="secondary period-' + data.period + '" data-period="30d">30 days</button><button class="secondary period-' + data.period + '" data-period="all">All time</button><button id="refresh">Refresh</button></div></div><div class="grid"><div class="card"><div class="label">Total tokens</div><div class="value">' + fmt(data.totalTokens) + '</div></div><div class="card"><div class="label">Sessions</div><div class="value">' + fmt(data.sessions) + '</div></div><div class="card"><div class="label">Agent time</div><div class="value">' + duration(data.durationMs) + '</div></div><div class="card"><div class="label">Providers used</div><div class="value">' + fmt(data.providerCount) + '</div></div></div><div class="layout"><section class="full"><h2>Usage over time</h2><div class="chart">' + chart + '</div></section>' + sections('Provider breakdown', data.providers, 'No provider usage available.') + sections('Models', data.models, 'Model information is unavailable.') + sections('Projects', data.projects, 'Project information is unavailable.') + '<section class="full"><h2>Recent sessions</h2>' + recent + '</section><section class="full"><h2>Source status</h2>' + data.statuses.map((status) => '<div class="status"><span>' + esc(status.displayName) + '</span><span class="' + (status.stale || status.error ? 'warn' : status.available ? 'ok' : status.detected ? 'warn' : 'muted') + '">' + esc(status.message) + '</span></div>').join('') + '</section></div>';
     document.querySelectorAll('[data-period]').forEach((button) => button.addEventListener('click', () => vscode.postMessage({type:'period', period:button.dataset.period})));
     document.getElementById('refresh').addEventListener('click', () => vscode.postMessage({type:'refresh'}));
   </script>

@@ -55,6 +55,16 @@
         "command": "agentstat.showOutput",
         "title": "Agentstat: Show Output",
         "category": "Agentstat"
+      },
+      {
+        "command": "agentstat.clearCache",
+        "title": "Agentstat: Clear Cache",
+        "category": "Agentstat"
+      },
+      {
+        "command": "agentstat.rebuildIndex",
+        "title": "Agentstat: Rebuild Index",
+        "category": "Agentstat"
       }
     ],
     "viewsContainers": {
@@ -81,12 +91,41 @@
         "agentstat.codexHome": {
           "type": "string",
           "default": "",
-          "description": "Optional Codex home directory override. The extension reads session JSONL files below this directory."
+          "scope": "machine",
+          "description": "Optional Codex home directory override. Supports ~ and is kept machine-local."
         },
         "agentstat.claudeConfigDir": {
           "type": "string",
           "default": "",
-          "description": "Optional Claude Code configuration directory override. The extension reads project JSONL files below this directory."
+          "scope": "machine",
+          "description": "Optional Claude Code configuration directory override. Supports ~ and is kept machine-local."
+        },
+        "agentstat.providers.codex.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable read-only collection from Codex CLI."
+        },
+        "agentstat.providers.claude.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable read-only collection from Claude Code."
+        },
+        "agentstat.defaultPeriod": {
+          "type": "string",
+          "enum": [
+            "today",
+            "7d",
+            "30d",
+            "all"
+          ],
+          "enumDescriptions": [
+            "Today",
+            "Last 7 days",
+            "Last 30 days",
+            "All time"
+          ],
+          "default": "7d",
+          "description": "Default analytics period when opening the dashboard."
         }
       }
     }
