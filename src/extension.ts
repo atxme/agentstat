@@ -26,39 +26,44 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   await service.loadCache();
   const summary = new SummaryProvider(service);
   context.subscriptions.push(vscode.window.registerTreeDataProvider("agentstat.summary", summary));
-  const dashboard = new DashboardController(context.extensionUri, service, async () => {
-    await service.refresh();
-    summary.refresh();
-    log("Usage refreshed");
-  });
+
+  // A single collection path keeps the sidebar, the dashboard and their loading
+  // states in sync no matter which surface triggered the refresh.
+  const collect = async (): Promise<void> => {
+    summary.setCollecting(true);
+    try {
+      await service.refresh();
+      log("Usage refreshed");
+    } finally {
+      summary.setCollecting(false);
+      summary.refresh();
+    }
+  };
+
+  const dashboard = new DashboardController(context.extensionUri, service, collect);
+
   context.subscriptions.push(
     vscode.commands.registerCommand("agentstat.openDashboard", async () => {
-      if (!service.getStatuses().length) await service.refresh();
       await dashboard.open();
-      summary.refresh();
     }),
     vscode.commands.registerCommand("agentstat.refresh", async () => {
-      await service.refresh();
-      summary.refresh();
-      await dashboard.render();
-      vscode.window.showInformationMessage("Agentstat refreshed.");
+      await dashboard.setCollecting(true);
+      try {
+        await collect();
+      } finally {
+        await dashboard.setCollecting(false);
+      }
     }),
     vscode.commands.registerCommand("agentstat.showOutput", () => output.show()),
-  );
-  context.subscriptions.push(
-    vscode.workspace.onDidSaveTextDocument(() => {
-      // Provider files live outside the workspace; this hook intentionally does not parse on every save.
-    }),
+    vscode.commands.registerCommand("agentstat.openSettings", () =>
+      vscode.commands.executeCommand("workbench.action.openSettings", "agentstat"),
+    ),
   );
 
   // Keep startup light: cached data is available immediately and fresh collection is deferred.
   setTimeout(() => {
-    void service
-      .refresh()
-      .then(() => {
-        summary.refresh();
-        void dashboard.render();
-      })
+    void collect()
+      .then(() => dashboard.render())
       .catch((error: unknown) => log("Background refresh failed", error));
   }, 0);
 }

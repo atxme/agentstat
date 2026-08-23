@@ -43,18 +43,27 @@
     "commands": [
       {
         "command": "agentstat.openDashboard",
-        "title": "Agentstat: Open Dashboard",
-        "category": "Agentstat"
+        "title": "Open Dashboard",
+        "category": "Agentstat",
+        "icon": "$(graph)"
       },
       {
         "command": "agentstat.refresh",
-        "title": "Agentstat: Refresh",
-        "category": "Agentstat"
+        "title": "Refresh",
+        "category": "Agentstat",
+        "icon": "$(refresh)"
       },
       {
         "command": "agentstat.showOutput",
-        "title": "Agentstat: Show Output",
-        "category": "Agentstat"
+        "title": "Show Diagnostics",
+        "category": "Agentstat",
+        "icon": "$(output)"
+      },
+      {
+        "command": "agentstat.openSettings",
+        "title": "Open Settings",
+        "category": "Agentstat",
+        "icon": "$(gear)"
       }
     ],
     "viewsContainers": {
@@ -70,8 +79,65 @@
       "agentstat": [
         {
           "id": "agentstat.summary",
-          "name": "Usage summary",
-          "when": "true"
+          "name": "Overview",
+          "icon": "resources/activity-bar.svg",
+          "contextualTitle": "Agentstat"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "agentstat.summary",
+        "contents": "Agentstat turns the Codex and Claude Code session files already on this machine into local usage analytics. Nothing is uploaded.\n\n[Collect usage](command:agentstat.refresh)\n[Open dashboard](command:agentstat.openDashboard)\n\nKeep your agent data in a custom location? [Open settings](command:agentstat.openSettings)."
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "agentstat.refresh",
+          "when": "view == agentstat.summary",
+          "group": "navigation@1"
+        },
+        {
+          "command": "agentstat.openDashboard",
+          "when": "view == agentstat.summary",
+          "group": "navigation@2"
+        },
+        {
+          "command": "agentstat.openSettings",
+          "when": "view == agentstat.summary",
+          "group": "1_agentstat@1"
+        },
+        {
+          "command": "agentstat.showOutput",
+          "when": "view == agentstat.summary",
+          "group": "1_agentstat@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "agentstat.openSettings",
+          "when": "view == agentstat.summary && viewItem =~ /^agentstat\\.provider\\./",
+          "group": "inline@1"
+        },
+        {
+          "command": "agentstat.showOutput",
+          "when": "view == agentstat.summary && viewItem =~ /^agentstat\\.provider\\./",
+          "group": "1_agentstat@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "agentstat.openDashboard"
+        },
+        {
+          "command": "agentstat.refresh"
+        },
+        {
+          "command": "agentstat.showOutput"
+        },
+        {
+          "command": "agentstat.openSettings"
         }
       ]
     },
@@ -94,7 +160,7 @@
   "scripts": {
     "build": "npm run clean && node ./scripts/build.mjs",
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
-    "compile": "tsc --noEmit",
+    "compile": "tsc --noEmit && tsc --noEmit -p src/views/dashboard/webview/tsconfig.json",
     "lint": "eslint .",
     "format:check": "prettier --check .",
     "test": "vitest run --config vitest.config.mjs",
