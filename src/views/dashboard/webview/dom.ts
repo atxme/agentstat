@@ -1,7 +1,8 @@
 /** Minimal DOM helpers. Nodes are built imperatively so no string ever reaches
  * `innerHTML` and provider-supplied text cannot become markup. */
 
-export type Child = Node | string | number | null | undefined | Child[];
+/** `false` is allowed so renderers can write `condition && node`. */
+export type Child = Node | string | number | boolean | null | undefined | Child[];
 
 export interface ElementProps {
   class?: string;
@@ -16,7 +17,7 @@ export interface ElementProps {
 }
 
 function appendChild(parent: Node, child: Child): void {
-  if (child === null || child === undefined || child === false) return;
+  if (child === null || child === undefined || typeof child === "boolean") return;
   if (Array.isArray(child)) {
     for (const item of child) appendChild(parent, item);
     return;
