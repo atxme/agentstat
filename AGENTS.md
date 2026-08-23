@@ -5,6 +5,8 @@
 - Providers implement `UsageProvider` and return `UsageRecord` values; provider-specific fields must not leak into analytics or views.
 - Read provider data only. Never collect prompts, responses, source code, credentials, API keys, or secrets; never add telemetry or network calls.
 - Missing metrics stay optional. Do not fabricate zeros, costs, quotas, or estimates.
+- Keep views declarative: build view models in the host, render them in the webview. No metric, aggregation, or availability decision belongs in client code.
+- Use VS Code theme variables for every colour, keep the webview CSP nonce-based with no inline script or style, and give each interface state a useful action.
 - Follow nearby implementations for naming, error handling, tests, and visual patterns. Add a new provider as an adapter plus sanitized fixtures and parser tests.
 - Use strict TypeScript, minimal dependencies, VS Code semantic theme variables, and `apply_patch` for edits.
 - Validate changes with `npm run lint`, `npm run test`, `npm run build`, and a VS Code Extension Development Host smoke test when UI or activation changes.
