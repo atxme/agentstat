@@ -1,4 +1,4 @@
-import type { ProviderStatus, UsageRecord } from "../domain/usage";
+import { deduplicateUsageRecords, type ProviderStatus, type UsageRecord } from "../domain/usage";
 import type { UsageProvider } from "../providers/provider";
 import { summarize, type AnalyticsSummary, type UsagePeriod } from "./analytics/analytics";
 import type { UsageCache } from "./storage/cache";
@@ -16,7 +16,7 @@ export class UsageService {
 
   async loadCache(): Promise<void> {
     const cached = await this.cache.read();
-    this.records = cached.records;
+    this.records = deduplicateUsageRecords(cached.records);
     this.statuses = cached.statuses;
   }
 
@@ -42,7 +42,7 @@ export class UsageService {
         }
       }),
     );
-    this.records = results.flatMap((result) => result.records);
+    this.records = deduplicateUsageRecords(results.flatMap((result) => result.records));
     this.statuses = results.map((result) => result.status);
     this.lastCollectedAt = new Date().toISOString();
     await this.cache.write(this.records, this.statuses);

@@ -57,7 +57,7 @@ Configure a trusted publisher policy for the `atxme/agentstat` repository and th
 
 ## Architecture
 
-Provider discovery finds read-only source files. Provider adapters parse their formats into the provider-independent `UsageRecord` model. `UsageService` isolates provider failures and writes a recoverable normalized cache. Analytics aggregates records by period, provider, model, project, and day. The dashboard and Activity Bar summary consume only normalized aggregates and safe session metadata.
+Provider discovery finds read-only source files. Provider adapters parse their formats into the provider-independent `UsageRecord` model. `UsageService` isolates provider failures and writes a recoverable normalized cache. Analytics aggregates records by period, provider, model, project, session, and local calendar day. The dashboard and Activity Bar summary consume only normalized aggregates and safe session metadata. The normalized token, segment, deduplication, and local-time contracts are documented in [the data model](docs/data-model.md).
 
 The presentation layer is split by responsibility:
 
