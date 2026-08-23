@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { CollectionResult } from "../../domain/usage";
+import { deduplicateUsageRecords, type CollectionResult } from "../../domain/usage";
 import type { UsageProvider } from "../provider";
 import { discoverCodexSources } from "./discovery";
 import { parseCodexRollout } from "./parser";
@@ -12,16 +12,17 @@ export class CodexProvider implements UsageProvider {
 
   async collectUsage(): Promise<CollectionResult> {
     const sources = await discoverCodexSources(this.homeOverride);
-    const records = [];
+    const collectedRecords = [];
     for (const path of sources.files) {
       try {
         const parsed = parseCodexRollout(await readFile(path, "utf8"), path);
-        if (parsed) records.push(parsed);
+        if (parsed) collectedRecords.push(parsed);
       } catch {
         // One broken or actively-written transcript must not stop other sessions.
       }
     }
 
+    const records = deduplicateUsageRecords(collectedRecords);
     const detected = sources.cliDetected || sources.files.length > 0;
     const message = sources.files.length
       ? `${sources.files.length} local session file${sources.files.length === 1 ? "" : "s"} found`

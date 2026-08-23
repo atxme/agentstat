@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { CollectionResult } from "../../domain/usage";
+import { deduplicateUsageRecords, type CollectionResult } from "../../domain/usage";
 import type { UsageProvider } from "../provider";
 import { discoverClaudeSources } from "./discovery";
 import { parseClaudeSession } from "./parser";
@@ -12,16 +12,17 @@ export class ClaudeProvider implements UsageProvider {
 
   async collectUsage(): Promise<CollectionResult> {
     const sources = await discoverClaudeSources(this.configDirOverride);
-    const records = [];
+    const collectedRecords = [];
     for (const path of sources.files) {
       try {
         const parsed = parseClaudeSession(await readFile(path, "utf8"), path);
-        if (parsed) records.push(parsed);
+        if (parsed) collectedRecords.push(parsed);
       } catch {
         // Continue collecting other sessions when a file is malformed or in-flight.
       }
     }
 
+    const records = deduplicateUsageRecords(collectedRecords);
     const detected = sources.cliDetected || sources.files.length > 0;
     const message = sources.files.length
       ? `${sources.files.length} local session file${sources.files.length === 1 ? "" : "s"} found`
