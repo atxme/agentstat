@@ -58,18 +58,12 @@ jobs:
             --no-dependencies \
             --out "artifacts/ai-usage-${GITHUB_REF_NAME}.vsix"
 
-      - name: Publish to Visual Studio Marketplace
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      - name: Publish to Visual Studio Marketplace with OIDC
         shell: bash
         run: |
           set -euo pipefail
           package_path="artifacts/ai-usage-${GITHUB_REF_NAME}.vsix"
-          if [[ -n "${VSCE_PAT:-}" ]]; then
-            npx @vscode/vsce publish --packagePath "$package_path" --pat "$VSCE_PAT"
-          else
-            npx @vscode/vsce publish --packagePath "$package_path" --oidc
-          fi
+          npx @vscode/vsce publish --packagePath "$package_path" --oidc
 
       - name: Create GitHub Release and attach VSIX
         env:
