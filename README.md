@@ -1,3 +1,5 @@
+<img src="resources/icon.png" alt="AI Usage" width="88" />
+
 # AI Usage
 
 AI Usage is a local-first VS Code extension for understanding usage of AI coding agents. It aggregates provider-owned metadata into a compact dashboard without an account, API key, external server, telemetry, prompts, responses, or source-code contents.
@@ -28,18 +30,15 @@ npm run test
 npm run build
 ```
 
+The build bundles the extension and creates `ai-usage-<version>.vsix` at the repository root.
+
 Press `F5` in VS Code to launch an Extension Development Host. Open the Command Palette and run **AI Usage: Open Dashboard**.
 
 ## Release
 
-Releases are tag-driven. Update `version` in `package.json`, update `CHANGELOG.md`, commit the change, and push a matching tag:
+Every push to `main` runs the [release workflow](.github/workflows/release.yml). It validates the repository, assigns the next patch version, builds and retains a `.vsix` artifact, publishes that exact package to the Visual Studio Marketplace through GitHub Actions OIDC, and attaches it to a GitHub Release. Re-running the same commit reuses its existing version and release.
 
-```sh
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-The [release workflow](.github/workflows/release.yml) runs all checks, verifies that the tag matches `package.json`, builds a `.vsix`, publishes it to the Visual Studio Marketplace, and attaches it to a GitHub Release. Marketplace publishing uses GitHub Actions OIDC by default; configure a trusted publisher policy for the `atxme/AI-Usage` repository and the `Release VSIX` workflow. A `VSCE_PAT` repository secret is supported as a temporary fallback, but OIDC is preferred for long-term automation.
+Configure a trusted publisher policy for the `atxme/AI-Usage` repository and the `Release VSIX` workflow. To start a new major or minor release line, set a higher stable version in `package.json`; otherwise the workflow increments the latest release tag's patch number. Keep `CHANGELOG.md` current before merging to `main`.
 
 ## Architecture
 
@@ -54,4 +53,4 @@ Provider discovery finds read-only source files. Provider adapters parse their f
 
 ## Marketplace configuration
 
-The package is configured for the `atxme` Marketplace publisher and the `atxme/AI-Usage` repository. The `atxme` publisher must exist in Visual Studio Marketplace before the release workflow can publish; the one-time trusted publishing policy is described in the release section above.
+The package is configured for the `atxme` Marketplace publisher and the `atxme/AI-Usage` repository. The `atxme` publisher must exist in Visual Studio Marketplace before the release workflow can publish; the required trusted publisher policy is described in the release section above.

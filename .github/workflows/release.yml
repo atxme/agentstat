@@ -2,14 +2,15 @@ name: Release VSIX
 
 on:
   push:
-    tags:
-      - "v*.*.*"
+    branches:
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-main
   cancel-in-progress: false
 
 jobs:
@@ -21,7 +22,7 @@ jobs:
       id-token: write
 
     steps:
-      - name: Check out tagged source
+      - name: Check out main
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -38,34 +39,94 @@ jobs:
       - name: Validate repository
         run: npm run verify
 
-      - name: Verify tag matches package version
+      - name: Resolve release version
+        id: version
         shell: bash
         run: |
           set -euo pipefail
-          tag_version="${GITHUB_REF_NAME#v}"
+
           package_version="$(node -p "require('./package.json').version")"
-          if [[ "$tag_version" != "$package_version" ]]; then
-            echo "Tag $GITHUB_REF_NAME does not match package.json version $package_version" >&2
+          if [[ ! "$package_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "package.json version must be a stable major.minor.patch version" >&2
             exit 1
           fi
 
+          release_version=""
+          while IFS= read -r tag; do
+            if [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+              release_version="${BASH_REMATCH[1]}"
+              break
+            fi
+          done < <(git tag --points-at "$GITHUB_SHA" --sort=-v:refname)
+
+          if [[ -z "$release_version" ]]; then
+            latest_version=""
+            while IFS= read -r tag; do
+              if [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+                latest_version="${BASH_REMATCH[1]}"
+                break
+              fi
+            done < <(git tag --sort=-v:refname)
+
+            if [[ -z "$latest_version" ]]; then
+              release_version="$package_version"
+            else
+              highest_version="$(printf '%s\n%s\n' "$package_version" "$latest_version" | sort -V | tail -n 1)"
+              if [[ "$highest_version" != "$latest_version" ]]; then
+                release_version="$package_version"
+              else
+                IFS=. read -r major minor patch <<<"$latest_version"
+                release_version="$major.$minor.$((patch + 1))"
+              fi
+            fi
+          fi
+
+          npm version "$release_version" --no-git-tag-version --allow-same-version
+          echo "version=$release_version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$release_version" >> "$GITHUB_OUTPUT"
+          echo "package=artifacts/ai-usage-v$release_version.vsix" >> "$GITHUB_OUTPUT"
+
       - name: Package VSIX
         shell: bash
+        env:
+          PACKAGE_PATH: ${{ steps.version.outputs.package }}
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          npx @vscode/vsce package \
-            --no-dependencies \
-            --out "artifacts/ai-usage-${GITHUB_REF_NAME}.vsix"
+          npx @vscode/vsce package --no-dependencies --out "$PACKAGE_PATH"
+
+      - name: Upload VSIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-usage-${{ steps.version.outputs.tag }}
+          path: ${{ steps.version.outputs.package }}
+          if-no-files-found: error
 
       - name: Publish to Visual Studio Marketplace with OIDC
+        env:
+          PACKAGE_PATH: ${{ steps.version.outputs.package }}
         shell: bash
         run: |
           set -euo pipefail
-          package_path="artifacts/ai-usage-${GITHUB_REF_NAME}.vsix"
-          npx @vscode/vsce publish --packagePath "$package_path" --oidc
+          npx @vscode/vsce publish \
+            --packagePath "$PACKAGE_PATH" \
+            --oidc \
+            --skip-duplicate
 
       - name: Create GitHub Release and attach VSIX
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" "artifacts/ai-usage-${{ github.ref_name }}.vsix" --repo "${{ github.repository }}" --title "AI Usage ${{ github.ref_name }}" --generate-notes
+          PACKAGE_PATH: ${{ steps.version.outputs.package }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$PACKAGE_PATH" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$RELEASE_TAG" "$PACKAGE_PATH" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "AI Usage $RELEASE_TAG" \
+              --generate-notes
+          fi

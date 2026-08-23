@@ -1,4 +1,5 @@
 import esbuild from "esbuild";
+import { createVSIX } from "@vscode/vsce";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,4 +17,9 @@ await esbuild.build({
   external: ["vscode"],
   minify: false,
   logLevel: "info",
+});
+
+await createVSIX({
+  cwd: root,
+  dependencies: false,
 });
