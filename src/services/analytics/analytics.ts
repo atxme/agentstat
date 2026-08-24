@@ -1,10 +1,10 @@
 import {
   deduplicateUsageRecords,
   type DataCompleteness,
-  type ProviderStatus,
   type UsageRecord,
   type UsageSegment,
 } from "../../domain/usage";
+import type { ProviderStatus } from "../../providers/provider";
 
 export type UsagePeriod = "today" | "7d" | "30d" | "all";
 
@@ -188,6 +188,9 @@ export function summarize(
   now = new Date(),
 ): AnalyticsSummary {
   const deduplicated = deduplicateUsageRecords(records);
+  // Display names come from the registry so a newly registered provider is not
+  // hard-coded here.
+  const providerNames = new Map(statuses.map((status) => [status.id, status.displayName]));
   const start = periodStart(period, now);
   const end = now.getTime();
   const contexts = deduplicated.flatMap((record) =>
@@ -219,7 +222,7 @@ export function summarize(
     };
   });
   const providerLabel = ({ record }: SegmentContext): string =>
-    record.provider === "codex" ? "Codex" : "Claude Code";
+    providerNames.get(record.provider) ?? record.provider;
 
   return {
     period,

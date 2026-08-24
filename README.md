@@ -20,9 +20,11 @@ The dashboard is a VS Code webview panel; the Activity Bar view is a native tree
 - **Activity**: a keyboard-navigable daily bar chart that distinguishes days without activity from days without a reported value.
 - **Breakdowns**: providers, models and projects, each sortable, searchable and clickable to filter. Filters combine across dimensions and are removable as chips.
 - **Recent sessions**: sortable, searchable, paginated, with an expandable detail row.
-- **Sources**: per-provider state with the next useful action.
+- **Sources**: per-provider state with the next useful action, the collection provenance reported by that provider (files discovered, reused, parsed, skipped, and why), the metrics it cannot report, and when it last collected successfully.
 
-Every screen state is explicit: first run, collecting, no provider detected, provider detected without data, unusable records, unsupported format, permission denied, partial data, stale data, empty selection, and read failure. Each one offers an action rather than a dead end.
+Every screen state is explicit: first run, collecting, no provider detected, provider disabled in settings, provider detected without data, unusable records, unsupported format, permission denied, partial data, stale data, empty selection, and read failure. Each one offers an action rather than a dead end.
+
+Provider states are read from the structured status the provider layer publishes — `enabled`, `detected`, `dataFound`, `compatible`, `stale`, `error` and its collection diagnostics — not inferred from message text. A failure is reported ahead of the data it left behind, and a source the user turned off never reads as a degradation. Provider display names come from the registry, so a provider Agentstat does not know about is still named, grouped and filtered correctly.
 
 ## Metrics
 
@@ -60,6 +62,8 @@ Rates are dated in `src/domain/pricing.ts`. No billing, quota, or account API is
 
 Provider files are read-only. Agentstat parses only metadata needed for aggregation and never stores prompt text, response text, source code, credentials, API keys, or environment secrets. The normalized cache is stored in VS Code global storage, outside repositories, and can be rebuilt or discarded at any time. No data leaves the machine.
 
+Source paths are not stored in the normalized cache. Project paths are reduced to a basename before persistence. The cache keeps a versioned snapshot and a path-hash index per provider so unchanged files do not need to be parsed again.
+
 The extension does not read Codex or Claude browser databases, account files, billing APIs, or desktop-app databases, and does not report quota usage. Cost is derived offline from a static price catalogue and the token counts already present in local session files.
 
 ## Development
@@ -75,6 +79,8 @@ The build produces two bundles — `dist/extension.js` for the extension host an
 
 Press `F5` in VS Code to launch an Extension Development Host. Open the Command Palette and run **Agentstat: Open Dashboard**.
 
+Provider paths support `~` and use VS Code's machine setting scope so they are not Settings-Synced to unrelated hosts. Providers can be disabled individually, and configuration changes take effect without reloading the window. **Agentstat: Clear Cache** removes normalized snapshots; **Agentstat: Rebuild Index** reparses provider files without deleting the last valid snapshot first.
+
 ## Release
 
 Every push to `main` runs the [release workflow](.github/workflows/release.yml). It validates the repository, assigns the next patch version, builds and retains a `.vsix` artifact, publishes that exact package to the Visual Studio Marketplace through GitHub Actions OIDC, and attaches it to a GitHub Release. Re-running the same commit reuses its existing version and release.
@@ -83,33 +89,34 @@ Configure a trusted publisher policy for the `atxme/agentstat` repository and th
 
 ## Architecture
 
-Provider discovery finds read-only source files. Provider adapters parse their formats into the provider-independent `UsageRecord` model. `UsageService` isolates provider failures and writes a recoverable normalized cache. Analytics aggregates records by period, provider, model, project, session, and local calendar day. The dashboard and Activity Bar summary consume only normalized aggregates and safe session metadata. The normalized token, segment, deduplication, and local-time contracts are documented in [the data model](docs/data-model.md).
+Provider discovery finds read-only source files. Provider adapters parse their formats into the provider-independent `UsageRecord` model and expose structured diagnostics. A registry describes provider names and capabilities. `UsageService` coalesces refreshes, isolates provider failures, and transactionally retains the last valid per-provider snapshot. Analytics aggregates records by period, provider, model, project, session, and local calendar day. The dashboard and Activity Bar summary consume only normalized aggregates and safe session metadata. The normalized token, segment, deduplication, and local-time contracts are documented in [the data model](docs/data-model.md).
 
 The presentation layer is split by responsibility:
 
-| Path                                 | Responsibility                                                                        |
-| ------------------------------------ | ------------------------------------------------------------------------------------- |
-| `src/views/shared/`                  | Formatting, project labels, provider state and freshness policy shared by both views. |
-| `src/views/dashboard/types.ts`       | The view-model and message contracts between host and webview.                        |
-| `src/views/dashboard/query.ts`       | Turns the selection into an analytics call; filtering only, no aggregation.           |
-| `src/views/dashboard/contracts.ts`   | Optional analytics fields the UI is ready for but does not require.                   |
-| `src/views/dashboard/view-model.ts`  | Builds the render-ready model, including every screen state.                          |
-| `src/views/dashboard/html.ts`        | The webview shell, its CSP and the escaped model island.                              |
-| `src/views/dashboard/webview/`       | The client bundle: DOM renderers and local UI state only.                             |
-| `media/dashboard.css`                | Presentation, entirely on VS Code theme variables.                                    |
-| `src/views/sidebar/summary-model.ts` | The Activity Bar tree, described without VS Code types.                               |
+| Path                                 | Responsibility                                                                         |
+| ------------------------------------ | -------------------------------------------------------------------------------------- |
+| `src/domain/pricing.ts`              | Model catalogue: identifiers, display names and dated list prices.                     |
+| `src/services/analytics/cost.ts`     | Cost estimation over normalized segments, with its precision and caveats.              |
+| `src/views/shared/`                  | Formatting, project labels, provider state, freshness policy and token/cost rendering. |
+| `src/views/dashboard/types.ts`       | The view-model and message contracts between host and webview.                         |
+| `src/views/dashboard/query.ts`       | Turns the selection into an analytics call; filtering only, no aggregation.            |
+| `src/views/dashboard/contracts.ts`   | Optional analytics fields the UI is ready for but does not require.                    |
+| `src/views/dashboard/view-model.ts`  | Builds the render-ready model, including every screen state.                           |
+| `src/views/dashboard/html.ts`        | The webview shell, its CSP and the escaped model island.                               |
+| `src/views/dashboard/webview/`       | The client bundle: DOM renderers and local UI state only.                              |
+| `media/dashboard.css`                | Presentation, entirely on VS Code theme variables.                                     |
+| `src/views/sidebar/summary-model.ts` | The Activity Bar tree, described without VS Code types.                                |
 
 The webview computes no metric. It receives formatted values and decides only ordering, search, pagination and expansion. The panel runs under `default-src 'none'` with a nonce-scoped script and no inline style or script.
 
 ## Current limitations
 
-- Provider file formats can evolve; malformed or unsupported sessions are skipped and logged to the **Agentstat** output channel.
+- Provider file formats can evolve; malformed or unsupported sessions are isolated and reported through sanitized diagnostics in the **Agentstat** output channel.
 - The extension does not attempt to reconstruct usage from desktop-app SQLite databases.
 - Cost, quota limits, reasoning tokens, and cached-token semantics are shown only when the provider writes reliable local fields.
 - Aggregated input/output/cached/reasoning totals, period-over-period comparison, and daily series for requests and duration are rendered as soon as analytics publishes them, and reported as unavailable until then.
 - Cost accuracy is bounded by the price catalogue's age and by cache-token granularity; see the cost section above.
-- Provider states beyond detected/available (unsupported format, permission denied, read failure) render as soon as the provider layer publishes a structured state; today they are inferred conservatively.
-- A refresh currently reparses discovered provider files. The cache protects the dashboard from startup work and is designed for future file-signature-based incremental collection.
+- Very large active JSONL sessions are still parsed as complete files when their size or modification time changes; collection remains asynchronous and concurrency-limited.
 
 ## Marketplace configuration
 

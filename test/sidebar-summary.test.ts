@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { ProviderStatus, UsageRecord } from "../src/domain/usage";
+import type { UsageRecord } from "../src/domain/usage";
+import type { ProviderStatus } from "../src/providers/provider";
 import { summarize } from "../src/services/analytics/analytics";
 import { estimateCost } from "../src/services/analytics/cost";
 import { buildSummaryTree, type SummaryNode } from "../src/views/sidebar/summary-model";
 import { STALE_AFTER_MS } from "../src/views/shared/freshness";
-import { record as makeRecord, segment, status as makeStatus } from "./helpers/usage";
+import { providerStatus } from "./helpers";
+import { record as makeRecord, segment } from "./helpers/usage";
 
 const NOW = new Date("2026-03-10T12:00:00.000Z");
 
@@ -15,7 +17,7 @@ const record: UsageRecord = makeRecord({
   ],
 });
 
-const status: ProviderStatus = makeStatus({
+const status: ProviderStatus = providerStatus("codex", {
   message: "1 local session file found",
   recordCount: 1,
 });

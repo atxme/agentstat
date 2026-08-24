@@ -188,7 +188,8 @@ export type ProviderStateKind =
   | "detected-no-data"
   | "unsupported-format"
   | "permission-denied"
-  | "error";
+  | "error"
+  | "disabled";
 
 export interface ProviderCard {
   id: string;
@@ -198,6 +199,12 @@ export interface ProviderCard {
   headline: string;
   detail: string;
   sessions: MetricDisplay;
+  /** Collection provenance from the provider's own diagnostics. */
+  diagnostics?: string;
+  /** Metrics this provider states it cannot report. */
+  unsupported: string[];
+  /** When this provider last collected successfully. */
+  lastSuccess: MetricDisplay;
   actions: ViewAction[];
 }
 

@@ -1,4 +1,4 @@
-import type { ProviderStatus } from "../../domain/usage";
+import type { ProviderStatus } from "../../providers/provider";
 import type { AnalyticsSummary } from "../../services/analytics/analytics";
 import type { CostEstimate } from "../../services/analytics/cost";
 import {
@@ -169,7 +169,7 @@ export function buildSummaryTree(input: SummaryInput): SummaryNode[] {
       const tone = providerTone(kind);
       const guidance = providerGuidance(kind, status.displayName);
       return {
-        id: `provider:${status.provider}`,
+        id: `provider:${status.id}`,
         label: status.displayName,
         description:
           kind === "ok" ? pluralize(status.recordCount, "session") : providerHeadline(kind),

@@ -7,6 +7,7 @@ import {
   type UsageRecord,
 } from "../src/domain/usage";
 import { periodStart, summarize } from "../src/services/analytics/analytics";
+import { providerStatus } from "./helpers";
 
 const originalTimezone = process.env.TZ;
 
@@ -91,7 +92,12 @@ describe.sequential("analytics", () => {
         ],
       }),
     ];
-    const summary = summarize(records, [], "7d", new Date("2026-01-10T18:00:00.000Z"));
+    const summary = summarize(
+      records,
+      [providerStatus("codex")],
+      "7d",
+      new Date("2026-01-10T18:00:00.000Z"),
+    );
     expect(summary).toMatchObject({
       sessions: 1,
       requests: 1,

@@ -1,4 +1,4 @@
-export type ProviderId = "codex" | "claude";
+export type ProviderId = "codex" | "claude" | (string & {});
 
 export type TokenTotalSource = "provider" | "derived" | "unknown";
 export type DataCompleteness = "complete" | "partial" | "unavailable";
@@ -52,21 +52,6 @@ export interface UsageRecord {
   durationMs?: number;
   requestCount?: number;
   sourcePath?: string;
-}
-
-export interface ProviderStatus {
-  provider: ProviderId;
-  displayName: string;
-  detected: boolean;
-  available: boolean;
-  message: string;
-  recordCount: number;
-}
-
-export interface CollectionResult {
-  status: ProviderStatus;
-  records: UsageRecord[];
-  files: string[];
 }
 
 function allKnown(values: Array<number | undefined>): values is number[] {

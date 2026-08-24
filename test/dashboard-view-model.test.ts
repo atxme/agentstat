@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { ProviderStatus, UsageRecord } from "../src/domain/usage";
+import type { UsageRecord } from "../src/domain/usage";
+import type { ProviderStatus } from "../src/providers/provider";
 import { buildDashboardData } from "../src/views/dashboard/query";
 import type { DashboardQuery, DashboardViewModel } from "../src/views/dashboard/types";
 import { buildDashboardViewModel, type PricingSettings } from "../src/views/dashboard/view-model";
 import { STALE_AFTER_MS } from "../src/views/shared/freshness";
-import { record, segment, status } from "./helpers/usage";
+import { providerStatus, providerStatusWithIssue } from "./helpers";
+import { record, segment } from "./helpers/usage";
 
 const NOW = new Date("2026-03-10T12:00:00.000Z");
 
@@ -27,7 +29,7 @@ interface BuildOptions {
 
 function build(options: BuildOptions = {}): DashboardViewModel {
   const records = options.records ?? [record()];
-  const statuses = options.statuses ?? [status()];
+  const statuses = options.statuses ?? [providerStatus("codex")];
   const selection = options.query ?? query();
   const now = options.now ?? NOW;
   return buildDashboardViewModel({
@@ -63,7 +65,15 @@ describe("dashboard view model — states", () => {
   it("explains when no provider is installed", () => {
     const model = build({
       records: [],
-      statuses: [status({ detected: false, available: false, recordCount: 0 })],
+      statuses: [
+        providerStatus("codex", {
+          detected: false,
+          dataFound: false,
+          compatible: false,
+          available: false,
+          recordCount: 0,
+        }),
+      ],
     });
     expect(model.state).toBe("no-providers");
     expect(model.emptyState?.actions.map((action) => action.id)).toEqual([
@@ -75,21 +85,21 @@ describe("dashboard view model — states", () => {
   it("separates a detected provider without data from a missing one", () => {
     const model = build({
       records: [],
-      statuses: [status({ available: false, recordCount: 0 })],
+      statuses: [providerStatus("codex", { dataFound: false, available: false, recordCount: 0 })],
     });
     expect(model.state).toBe("no-data");
     expect(model.providers[0]?.kind).toBe("detected-no-data");
   });
 
   it("reports a global read failure with diagnostics", () => {
-    const failing = { ...status({ recordCount: 0 }), kind: "error" } as ProviderStatus;
+    const failing = providerStatusWithIssue("read-error", { error: true, recordCount: 0 });
     const model = build({ records: [], statuses: [failing] });
     expect(model.state).toBe("error");
     expect(model.emptyState?.actions.map((action) => action.id)).toContain("open-diagnostics");
   });
 
   it("surfaces a permission failure published by the provider layer", () => {
-    const denied = { ...status({ recordCount: 0 }), kind: "permission-denied" } as ProviderStatus;
+    const denied = providerStatusWithIssue("permission", { error: true, recordCount: 0 });
     const model = build({ records: [], statuses: [denied] });
     expect(model.providers[0]?.headline).toBe("Permission denied");
     expect(model.providers[0]?.tone).toBe("error");
@@ -120,6 +130,24 @@ describe("dashboard view model — states", () => {
 
   it("renders data when records exist", () => {
     expect(build().state).toBe("ready");
+  });
+
+  it("treats a disabled source as a choice, not as a missing provider", () => {
+    const model = build({
+      statuses: [providerStatus("codex"), providerStatus("claude", { enabled: false })],
+    });
+    expect(model.state).toBe("ready");
+    expect(model.providers.map((card) => card.kind)).toEqual(["ok", "disabled"]);
+    // A source the user turned off must not raise a degradation notice.
+    expect(model.notices.some((notice) => notice.id === "partial-providers")).toBe(false);
+  });
+
+  it("reports no provider when every source is disabled", () => {
+    const model = build({
+      records: [],
+      statuses: [providerStatus("codex", { enabled: false })],
+    });
+    expect(model.state).toBe("no-providers");
   });
 });
 
@@ -461,13 +489,28 @@ describe("dashboard view model — breakdowns, filters and sessions", () => {
 });
 
 describe("dashboard view model — mixed provider health", () => {
+  it("shows collection provenance and unreported metrics on each source", () => {
+    const card = build().providers[0];
+    expect(card?.diagnostics).toBe("1 files · 1 parsed");
+    expect(card?.unsupported).toEqual(["cached tokens", "reasoning tokens", "duration"]);
+    expect(card?.lastSuccess.known).toBe(true);
+  });
+
+  it("keeps a stale provider usable while saying the snapshot is old", () => {
+    const model = build({ statuses: [providerStatus("codex", { stale: true })] });
+    expect(model.state).toBe("ready");
+    expect(model.providers[0]?.kind).toBe("partial");
+    const notice = model.notices.find((item) => item.id === "partial-providers");
+    expect(notice?.detail).toContain("last valid snapshot");
+  });
+
   it("keeps the dashboard usable and flags the degraded provider", () => {
     const model = build({
       statuses: [
-        status(),
-        status({
-          provider: "claude",
+        providerStatus("codex"),
+        providerStatus("claude", {
           displayName: "Claude Code",
+          dataFound: false,
           available: false,
           recordCount: 0,
         }),

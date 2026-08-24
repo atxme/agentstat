@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ProviderStatus } from "../src/domain/usage";
+import type { ProviderStatus } from "../src/providers/provider";
+import { providerStatus } from "./helpers";
 import { buildDashboardData, selectRecords } from "../src/views/dashboard/query";
 import type { DashboardQuery } from "../src/views/dashboard/types";
 import { record, segment } from "./helpers/usage";
@@ -13,7 +14,9 @@ const query = (overrides: Partial<DashboardQuery> = {}): DashboardQuery => ({
   ...overrides,
 });
 
-const statuses: ProviderStatus[] = [];
+// Analytics derives provider labels from the statuses, so the selection layer
+// must be exercised with the same registry names it will see at runtime.
+const statuses: ProviderStatus[] = [providerStatus("codex"), providerStatus("claude")];
 
 const records = [
   record({ sessionId: "a" }),
@@ -124,6 +127,24 @@ describe("dashboard query", () => {
     const ends = data.sessions.map((item) => item.endedAt);
     expect([...ends].sort().reverse()).toEqual(ends);
     expect(data.contexts).toHaveLength(3);
+  });
+
+  it("filters a provider by its registry display name, not a hard-coded one", () => {
+    const custom = record({
+      sessionId: "custom",
+      provider: "acme",
+      segments: [segment({ model: "gpt-5-codex", inputTokens: 10, outputTokens: 2 })],
+    });
+    const acme = providerStatus("acme", { displayName: "Acme Agent" });
+    const data = buildDashboardData(
+      [...records, custom],
+      [...statuses, acme],
+      query({ filters: { provider: ["Acme Agent"] } }),
+      NOW,
+    );
+    expect(data.summary.sessions).toBe(1);
+    expect(data.sessions[0]?.sessionId).toBe("custom");
+    expect(data.facets.provider.map((row) => row.label)).toContain("Acme Agent");
   });
 
   it("exposes period-scoped token totals per session", () => {

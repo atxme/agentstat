@@ -3,7 +3,8 @@ import type { UsageService } from "../../services/usage-service";
 import { readPricingSettings } from "../shared/settings";
 import { renderDashboardHtml } from "./html";
 import { buildDashboardData } from "./query";
-import type { DashboardQuery, FilterDimension, WebviewMessage } from "./types";
+import type { UsagePeriod } from "../../services/analytics/analytics";
+import type { DashboardQuery, FilterDimension, PeriodId, WebviewMessage } from "./types";
 import { buildDashboardViewModel } from "./view-model";
 
 const FILTER_DIMENSIONS: FilterDimension[] = ["provider", "model", "project"];
@@ -28,14 +29,25 @@ function toggle(values: string[], value: string): string[] {
  */
 export class DashboardController {
   private panel: vscode.WebviewPanel | undefined;
-  private collecting = false;
-  private query: DashboardQuery = { period: "7d", metric: "tokens", filters: {} };
+  private query: DashboardQuery;
+  /** Set by the user this session; until then the configured default applies. */
+  private periodPinned = false;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly service: UsageService,
     private readonly onRefresh: () => Promise<void>,
-  ) {}
+    defaultPeriod: UsagePeriod = "7d",
+  ) {
+    this.query = { period: defaultPeriod as PeriodId, metric: "tokens", filters: {} };
+  }
+
+  /** Applies a new configured default, unless the user already chose a period. */
+  setDefaultPeriod(period: UsagePeriod): void {
+    if (this.periodPinned || this.query.period === period) return;
+    this.query = { ...this.query, period: period as PeriodId };
+    void this.render();
+  }
 
   async open(): Promise<void> {
     if (this.panel) {
@@ -64,13 +76,6 @@ export class DashboardController {
     this.panel.webview.html = this.html(this.panel.webview);
   }
 
-  /** Marks a collection as running so the UI can show its loading state. */
-  async setCollecting(value: boolean): Promise<void> {
-    if (this.collecting === value) return;
-    this.collecting = value;
-    await this.render();
-  }
-
   /** Pushes a fresh view model to an open panel. */
   async render(): Promise<void> {
     if (!this.panel) return;
@@ -85,6 +90,7 @@ export class DashboardController {
         await this.refresh();
         return;
       case "period":
+        this.periodPinned = true;
         this.query = { ...this.query, period: message.period };
         break;
       case "chart-metric":
@@ -123,24 +129,24 @@ export class DashboardController {
   }
 
   private async refresh(): Promise<void> {
-    await this.setCollecting(true);
+    await this.render();
     try {
       await this.onRefresh();
     } finally {
-      this.collecting = false;
       await this.render();
     }
   }
 
   private viewModel() {
     const statuses = this.service.getStatuses();
+    const state = this.service.getState();
     return buildDashboardViewModel({
       data: buildDashboardData(this.service.getRecords(), statuses, this.query),
       query: this.query,
       statuses,
       pricing: readPricingSettings(),
-      collectedAt: this.service.getLastCollectedAt(),
-      collecting: this.collecting,
+      collectedAt: state.lastRefreshAt ?? state.cacheUpdatedAt,
+      collecting: state.refreshState === "loading",
     });
   }
 

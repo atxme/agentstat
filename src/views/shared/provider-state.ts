@@ -1,38 +1,31 @@
-import type { ProviderStatus } from "../../domain/usage";
+import type { CollectionDiagnostics, DiagnosticReason } from "../../providers/diagnostics";
+import type { ProviderCapabilities, ProviderStatus } from "../../providers/provider";
 import type { ProviderStateKind, Tone } from "../dashboard/types";
-
-const KINDS = new Set<string>([
-  "ok",
-  "partial",
-  "no-records",
-  "not-detected",
-  "detected-no-data",
-  "unsupported-format",
-  "permission-denied",
-  "error",
-]);
-
-function readString(source: object, key: string): string | undefined {
-  const value = (source as Record<string, unknown>)[key];
-  return typeof value === "string" ? value : undefined;
-}
 
 /**
  * Maps a provider status to a UI state.
  *
- * The provider layer may already publish a structured state (`kind`/`state`),
- * in which case it wins. Until it does, the four booleans currently exposed by
- * `ProviderStatus` are interpreted with the heuristic below. Permission and
- * format failures are indistinguishable from "no data" in today's contract, so
- * they are only reported when the backend says so explicitly.
+ * The provider layer publishes a structured state, so nothing is inferred from
+ * message text. Order matters: a disabled source is not a missing one, and a
+ * failure is reported before the data it left behind.
  */
 export function providerStateKind(status: ProviderStatus): ProviderStateKind {
-  const declared = readString(status, "kind") ?? readString(status, "state");
-  if (declared && KINDS.has(declared)) return declared as ProviderStateKind;
+  if (!status.enabled) return "disabled";
+  if (status.error) {
+    return hasReason(status.diagnostics, "permission") ? "permission-denied" : "error";
+  }
   if (!status.detected) return "not-detected";
-  if (!status.available) return "detected-no-data";
+  if (!status.dataFound) return "detected-no-data";
+  if (!status.compatible) return "unsupported-format";
+  if (hasReason(status.diagnostics, "permission")) return "permission-denied";
+  if (hasReason(status.diagnostics, "unsupported-schema")) return "unsupported-format";
   if (status.recordCount === 0) return "no-records";
+  if (status.stale) return "partial";
   return "ok";
+}
+
+function hasReason(diagnostics: CollectionDiagnostics, reason: DiagnosticReason): boolean {
+  return diagnostics.issues.some((issue) => issue.reason === reason && issue.count > 0);
 }
 
 export function providerTone(kind: ProviderStateKind): Tone {
@@ -48,6 +41,7 @@ export function providerTone(kind: ProviderStateKind): Tone {
     case "error":
       return "error";
     case "not-detected":
+    case "disabled":
       return "muted";
   }
 }
@@ -70,12 +64,16 @@ export function providerHeadline(kind: ProviderStateKind): string {
       return "Permission denied";
     case "error":
       return "Read failed";
+    case "disabled":
+      return "Disabled";
   }
 }
 
 /** A short next step shown under the provider status. */
 export function providerGuidance(kind: ProviderStateKind, name: string): string | undefined {
   switch (kind) {
+    case "disabled":
+      return `${name} collection is turned off in settings.`;
     case "not-detected":
       return `Install ${name}, or point Agentstat at an existing data directory in settings.`;
     case "detected-no-data":
@@ -84,10 +82,53 @@ export function providerGuidance(kind: ProviderStateKind, name: string): string 
     case "unsupported-format":
       return `${name} wrote a format this build cannot read. Diagnostics list the skipped files.`;
     case "permission-denied":
-      return `Agentstat cannot read the ${name} data directory. Check filesystem permissions.`;
+      return `Agentstat cannot read part of the ${name} data directory. Check filesystem permissions.`;
     case "error":
       return "Diagnostics contain the full error for this provider.";
+    case "partial":
+      return "The last valid snapshot is shown; some files could not be read on the latest pass.";
     default:
       return undefined;
   }
+}
+
+const REASON_LABELS: Record<DiagnosticReason, string> = {
+  permission: "permission denied",
+  "invalid-json": "invalid JSON",
+  "unsupported-schema": "unsupported schema",
+  "incomplete-file": "incomplete file",
+  "read-error": "read error",
+  "parse-error": "parse error",
+};
+
+/**
+ * One line of collection provenance: how many files were seen, reused and
+ * parsed, and what went wrong. Counts come from the provider, never from a
+ * guess, and the line is omitted when nothing was discovered.
+ */
+export function describeDiagnostics(diagnostics: CollectionDiagnostics): string | undefined {
+  if (diagnostics.discovered === 0) return undefined;
+  const parts = [`${diagnostics.discovered} files`];
+  if (diagnostics.reused > 0) parts.push(`${diagnostics.reused} unchanged`);
+  if (diagnostics.parsed > 0) parts.push(`${diagnostics.parsed} parsed`);
+  if (diagnostics.skipped > 0) parts.push(`${diagnostics.skipped} skipped`);
+  if (diagnostics.failed > 0) parts.push(`${diagnostics.failed} failed`);
+  const issues = diagnostics.issues
+    .filter((issue) => issue.count > 0)
+    .map((issue) => `${REASON_LABELS[issue.reason]} x${issue.count}`)
+    .join(", ");
+  return issues ? `${parts.join(" · ")} (${issues})` : parts.join(" · ");
+}
+
+/** Metrics the provider states it cannot report, so the UI can say why. */
+export function unsupportedMetrics(capabilities: ProviderCapabilities): string[] {
+  const labels: [keyof ProviderCapabilities, string][] = [
+    ["tokens", "tokens"],
+    ["cachedTokens", "cached tokens"],
+    ["reasoningTokens", "reasoning tokens"],
+    ["models", "models"],
+    ["duration", "duration"],
+    ["projects", "projects"],
+  ];
+  return labels.filter(([key]) => !capabilities[key]).map(([, label]) => label);
 }

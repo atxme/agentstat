@@ -52,7 +52,22 @@ export function renderProviders(context: RenderContext): HTMLElement {
                   h("span", { class: "provider-state", text: provider.headline }),
                   h("span", { class: "provider-count" }, metricNode(provider.sessions)),
                 ),
+                h(
+                  "p",
+                  { class: "provider-diagnostics" },
+                  h("span", { text: "Last success " }),
+                  metricNode(provider.lastSuccess),
+                ),
                 h("p", { class: "provider-detail", text: provider.detail }),
+                provider.diagnostics
+                  ? h("p", { class: "provider-diagnostics", text: provider.diagnostics })
+                  : null,
+                provider.unsupported.length > 0
+                  ? h("p", {
+                      class: "provider-diagnostics",
+                      text: `Not reported by this source: ${provider.unsupported.join(", ")}.`,
+                    })
+                  : null,
                 provider.actions.length > 0
                   ? h(
                       "div",

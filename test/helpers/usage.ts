@@ -2,7 +2,6 @@ import {
   buildUsageRecord,
   normalizeTokenUsage,
   type ProviderId,
-  type ProviderStatus,
   type TokenUsageInput,
   type UsageRecord,
   type UsageSegment,
@@ -66,16 +65,4 @@ export function record(options: RecordOptions = {}): UsageRecord {
   });
   if (!built) throw new Error("record fixture produced no usage record");
   return built;
-}
-
-export function status(overrides: Partial<ProviderStatus> = {}): ProviderStatus {
-  return {
-    provider: "codex",
-    displayName: "Codex",
-    detected: true,
-    available: true,
-    message: "2 local session files found",
-    recordCount: 2,
-    ...overrides,
-  };
 }

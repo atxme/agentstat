@@ -60,6 +60,18 @@
         "icon": "$(output)"
       },
       {
+        "command": "agentstat.clearCache",
+        "title": "Clear Cache",
+        "category": "Agentstat",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "agentstat.rebuildIndex",
+        "title": "Rebuild Index",
+        "category": "Agentstat",
+        "icon": "$(sync)"
+      },
+      {
         "command": "agentstat.openSettings",
         "title": "Open Settings",
         "category": "Agentstat",
@@ -112,6 +124,16 @@
           "command": "agentstat.showOutput",
           "when": "view == agentstat.summary",
           "group": "1_agentstat@2"
+        },
+        {
+          "command": "agentstat.rebuildIndex",
+          "when": "view == agentstat.summary",
+          "group": "2_agentstat@1"
+        },
+        {
+          "command": "agentstat.clearCache",
+          "when": "view == agentstat.summary",
+          "group": "2_agentstat@2"
         }
       ],
       "view/item/context": [
@@ -138,6 +160,12 @@
         },
         {
           "command": "agentstat.openSettings"
+        },
+        {
+          "command": "agentstat.clearCache"
+        },
+        {
+          "command": "agentstat.rebuildIndex"
         }
       ]
     },
@@ -147,12 +175,41 @@
         "agentstat.codexHome": {
           "type": "string",
           "default": "",
-          "description": "Optional Codex home directory override. The extension reads session JSONL files below this directory."
+          "scope": "machine",
+          "description": "Optional Codex home directory override. Supports ~ and is kept machine-local."
         },
         "agentstat.claudeConfigDir": {
           "type": "string",
           "default": "",
-          "description": "Optional Claude Code configuration directory override. The extension reads project JSONL files below this directory."
+          "scope": "machine",
+          "description": "Optional Claude Code configuration directory override. Supports ~ and is kept machine-local."
+        },
+        "agentstat.providers.codex.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable read-only collection from Codex CLI."
+        },
+        "agentstat.providers.claude.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable read-only collection from Claude Code."
+        },
+        "agentstat.defaultPeriod": {
+          "type": "string",
+          "enum": [
+            "today",
+            "7d",
+            "30d",
+            "all"
+          ],
+          "enumDescriptions": [
+            "Today",
+            "Last 7 days",
+            "Last 30 days",
+            "All time"
+          ],
+          "default": "7d",
+          "description": "Default analytics period when opening the dashboard."
         },
         "agentstat.pricing.estimateCost": {
           "type": "boolean",
@@ -214,7 +271,6 @@
     "@vscode/vsce": "^3.9.3-5",
     "esbuild": "^0.28.2",
     "eslint": "^9.17.0",
-    "jsdom": "^30.0.1",
     "prettier": "^3.4.2",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.0",

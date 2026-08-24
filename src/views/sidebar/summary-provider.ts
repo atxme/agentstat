@@ -42,18 +42,10 @@ class SummaryItem extends vscode.TreeItem {
 export class SummaryProvider implements vscode.TreeDataProvider<SummaryItem> {
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.changed.event;
-  private collecting = false;
-
   constructor(private readonly service: UsageService) {}
 
   refresh(): void {
     this.changed.fire();
-  }
-
-  setCollecting(value: boolean): void {
-    if (this.collecting === value) return;
-    this.collecting = value;
-    this.refresh();
   }
 
   getTreeItem(item: SummaryItem): vscode.TreeItem {
@@ -64,13 +56,14 @@ export class SummaryProvider implements vscode.TreeDataProvider<SummaryItem> {
     if (item) return (item.node.children ?? []).map((child) => new SummaryItem(child));
     const statuses = this.service.getStatuses();
     const pricing = readPricingSettings();
+    const state = this.service.getState();
     // The same selection pipeline as the dashboard, so both surfaces agree.
     const data = buildDashboardData(this.service.getRecords(), statuses, SUMMARY_QUERY);
     return buildSummaryTree({
       summary: data.summary,
       statuses,
-      collectedAt: this.service.getLastCollectedAt(),
-      collecting: this.collecting,
+      collectedAt: state.lastRefreshAt ?? state.cacheUpdatedAt,
+      collecting: state.refreshState === "loading",
       periodLabel: PERIOD_LABEL,
       cost: pricing.enabled
         ? estimateCost(

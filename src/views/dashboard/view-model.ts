@@ -1,4 +1,5 @@
-import type { ProviderStatus, UsageRecord } from "../../domain/usage";
+import type { UsageRecord } from "../../domain/usage";
+import type { ProviderStatus } from "../../providers/provider";
 import { PRICING_SOURCES } from "../../domain/pricing";
 import type { AggregateRow, AnalyticsSummary } from "../../services/analytics/analytics";
 import {
@@ -37,12 +38,14 @@ import { costMetric, tokenMetric } from "../shared/token-metric";
 import { modelDisplayName } from "../../domain/pricing";
 import { projectDisplayLabel, providerDisplayName } from "../shared/project-label";
 import {
+  describeDiagnostics,
   providerGuidance,
   providerHeadline,
   providerStateKind,
   providerTone,
+  unsupportedMetrics,
 } from "../shared/provider-state";
-import { UNKNOWN_GROUP, type DashboardData, type SegmentContext } from "./query";
+import { providerLabelMap, UNKNOWN_GROUP, type DashboardData, type SegmentContext } from "./query";
 import type {
   BreakdownGroup,
   BreakdownRow,
@@ -373,6 +376,7 @@ function sessionRow(
   usage: AggregateRow | undefined,
   cost: CostEstimate | undefined,
   pricing: PricingSettings,
+  providerLabel: (record: UsageRecord) => string,
 ): SessionRow {
   const project = projectDisplayLabel(record.project);
   const models = sessionModels(record);
@@ -388,7 +392,7 @@ function sessionRow(
   return {
     id: record.sessionId,
     providerId: record.provider,
-    provider: providerDisplayName(record.provider),
+    provider: providerLabel(record),
     project: project
       ? metricText(truncate(project, 40), project)
       : unavailable("Project unavailable"),
@@ -415,7 +419,7 @@ function sessionRow(
       started: Number.isFinite(new Date(record.startedAt).getTime())
         ? new Date(record.startedAt).getTime()
         : undefined,
-      provider: providerDisplayName(record.provider),
+      provider: providerLabel(record),
       duration: record.durationMs,
       requests: record.requestCount,
       tokens: usage?.totalTokens ?? usage?.knownTotalTokens,
@@ -429,6 +433,7 @@ function buildSessions(
   usage: Map<string, AggregateRow>,
   costs: Map<string, CostEstimate>,
   pricing: PricingSettings,
+  providerLabel: (record: UsageRecord) => string,
   now: Date,
 ): SessionsViewModel {
   const rows = records.slice(0, MAX_SESSION_ROWS).map((record) => {
@@ -437,6 +442,7 @@ function buildSessions(
       usage.get(record.sessionId),
       costs.get(record.sessionId),
       pricing,
+      providerLabel,
     );
     const started = new Date(record.startedAt).getTime();
     return {
@@ -490,7 +496,7 @@ function buildFreshness(
   };
 }
 
-function buildProviderCards(statuses: ProviderStatus[]): ProviderCard[] {
+function buildProviderCards(statuses: ProviderStatus[], now: Date): ProviderCard[] {
   return statuses.map((status) => {
     const kind = providerStateKind(status);
     const guidance = providerGuidance(kind, status.displayName);
@@ -498,20 +504,35 @@ function buildProviderCards(statuses: ProviderStatus[]): ProviderCard[] {
     if (kind === "not-detected" || kind === "detected-no-data" || kind === "no-records") {
       actions.push(SETTINGS);
     }
-    if (kind === "error" || kind === "permission-denied" || kind === "unsupported-format") {
+    if (kind === "disabled") actions.push(SETTINGS);
+    if (
+      kind === "error" ||
+      kind === "permission-denied" ||
+      kind === "unsupported-format" ||
+      kind === "partial"
+    ) {
       actions.push(DIAGNOSTICS, SETTINGS);
     }
+    const success = status.lastSuccessAt ? new Date(status.lastSuccessAt).getTime() : Number.NaN;
     return {
-      id: status.provider,
+      id: status.id,
       name: status.displayName,
       kind,
       tone: providerTone(kind),
       headline: providerHeadline(kind),
       detail: guidance ? `${status.message}. ${guidance}` : status.message,
       sessions:
-        kind === "not-detected"
+        kind === "not-detected" || kind === "disabled"
           ? unavailable("No data source")
           : metricExact(status.recordCount, "sessions"),
+      diagnostics: describeDiagnostics(status.diagnostics),
+      unsupported: unsupportedMetrics(status.capabilities),
+      lastSuccess: Number.isFinite(success)
+        ? known(
+            formatRelative(success, now.getTime()),
+            `Last successful collection: ${formatDateTime(status.lastSuccessAt).text}`,
+          )
+        : unavailable("No successful collection recorded"),
       actions,
     };
   });
@@ -525,11 +546,13 @@ function resolveState(
   const { data, collecting, collectedAt } = context;
   if (collecting && !collectedAt && data.totalRecords === 0) return "loading";
   if (cards.length === 0) return "welcome";
-  if (cards.every((card) => card.kind === "error" || card.kind === "permission-denied")) {
+  const active = cards.filter((card) => card.kind !== "disabled");
+  if (active.length === 0) return "no-providers";
+  if (active.every((card) => card.kind === "error" || card.kind === "permission-denied")) {
     return "error";
   }
   if (data.totalRecords === 0) {
-    return cards.every((card) => card.kind === "not-detected") ? "no-providers" : "no-data";
+    return active.every((card) => card.kind === "not-detected") ? "no-providers" : "no-data";
   }
   if (summary.sessions === 0) return "empty-selection";
   return "ready";
@@ -623,7 +646,7 @@ function buildNotices(
       actions: [REFRESH],
     });
   }
-  const degraded = cards.filter((card) => card.kind !== "ok" && card.kind !== "not-detected");
+  const degraded = cards.filter((card) => !["ok", "not-detected", "disabled"].includes(card.kind));
   if (degraded.length > 0) {
     notices.push({
       id: "partial-providers",
@@ -731,7 +754,10 @@ export function buildDashboardViewModel(context: DashboardContext): DashboardVie
       ? estimateCostByKey(contexts, segmentOf, keyOf, UNKNOWN_GROUP, options)
       : new Map();
 
-  const cards = buildProviderCards(context.statuses);
+  const labels = providerLabelMap(context.statuses);
+  const providerLabel = (record: UsageRecord): string =>
+    labels.get(record.provider) ?? providerDisplayName(record.provider);
+  const cards = buildProviderCards(context.statuses, now);
   const freshness = buildFreshness(context.collectedAt, context.collecting, now);
   const state = resolveState(context, cards, summary);
   const activeProviders = summary.providers.map((row) => row.label);
@@ -756,7 +782,7 @@ export function buildDashboardViewModel(context: DashboardContext): DashboardVie
         "Providers",
         context.data.facets.provider,
         context.query,
-        costsBy(({ record }) => providerDisplayName(record.provider)),
+        costsBy(({ record }) => providerLabel(record)),
         pricing,
         "No provider reported usage.",
       ),
@@ -785,6 +811,7 @@ export function buildDashboardViewModel(context: DashboardContext): DashboardVie
       context.data.sessionUsage,
       costsBy(({ record }) => record.sessionId),
       pricing,
+      providerLabel,
       now,
     ),
     providers: cards,

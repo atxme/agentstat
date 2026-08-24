@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProviderStatus, UsageRecord } from "../src/domain/usage";
-import { record, segment, status } from "./helpers/usage";
+import type { UsageRecord } from "../src/domain/usage";
+import type { ProviderStatus } from "../src/providers/provider";
+import { providerStatus } from "./helpers";
+import { record, segment } from "./helpers/usage";
 import { buildDashboardData } from "../src/views/dashboard/query";
 import type {
   DashboardQuery,
@@ -27,7 +29,7 @@ function model(
 ): DashboardViewModel {
   const query: DashboardQuery = { period: "7d", metric: "tokens", filters: {}, ...options.query };
   const records = options.records ?? [record()];
-  const statuses = options.statuses ?? [status()];
+  const statuses = options.statuses ?? [providerStatus("codex")];
   return buildDashboardViewModel({
     data: buildDashboardData(records, statuses, query, NOW),
     query,

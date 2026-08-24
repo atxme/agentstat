@@ -1,4 +1,5 @@
-import type { ProviderStatus, UsageRecord, UsageSegment } from "../../domain/usage";
+import type { UsageRecord, UsageSegment } from "../../domain/usage";
+import type { ProviderStatus } from "../../providers/provider";
 import {
   periodStart,
   summarize,
@@ -18,10 +19,28 @@ function segmentModel(segment: UsageSegment): string {
   return segment.model ?? UNKNOWN_GROUP;
 }
 
-function matchesRecord(record: UsageRecord, dimension: FilterDimension, value: string): boolean {
+/**
+ * Resolves the label analytics groups a provider under. Display names come from
+ * the provider registry through the statuses, so a provider Agentstat does not
+ * know about still filters correctly; the built-in names are only a fallback.
+ */
+export function providerLabelMap(statuses: ProviderStatus[]): ReadonlyMap<string, string> {
+  return new Map(statuses.map((status) => [status.id, status.displayName]));
+}
+
+function providerLabelOf(record: UsageRecord, labels?: ReadonlyMap<string, string>): string {
+  return labels?.get(record.provider) ?? providerDisplayName(record.provider);
+}
+
+function matchesRecord(
+  record: UsageRecord,
+  dimension: FilterDimension,
+  value: string,
+  labels?: ReadonlyMap<string, string>,
+): boolean {
   if (dimension === "provider") {
     // Providers can be filtered by their raw id or by the label analytics groups on.
-    return record.provider === value || providerDisplayName(record.provider) === value;
+    return record.provider === value || providerLabelOf(record, labels) === value;
   }
   if (dimension === "project") return (record.project ?? UNKNOWN_GROUP) === value;
   // A session matches a model filter when any of its segments used that model.
@@ -46,7 +65,11 @@ function pruneToModels(record: UsageRecord, values: string[]): UsageRecord {
 }
 
 /** Selects sessions matching the active filters. Values inside a dimension are OR-ed. */
-export function selectRecords(records: UsageRecord[], query: DashboardQuery): UsageRecord[] {
+export function selectRecords(
+  records: UsageRecord[],
+  query: DashboardQuery,
+  labels?: ReadonlyMap<string, string>,
+): UsageRecord[] {
   const active = DIMENSIONS.map((dimension) => ({
     dimension,
     values: query.filters[dimension] ?? [],
@@ -57,7 +80,7 @@ export function selectRecords(records: UsageRecord[], query: DashboardQuery): Us
   return records
     .filter((record) =>
       active.every((entry) =>
-        entry.values.some((value) => matchesRecord(record, entry.dimension, value)),
+        entry.values.some((value) => matchesRecord(record, entry.dimension, value, labels)),
       ),
     )
     .map((record) => (models.length > 0 ? pruneToModels(record, models) : record));
@@ -115,7 +138,8 @@ export function buildDashboardData(
   query: DashboardQuery,
   now = new Date(),
 ): DashboardData {
-  const selected = selectRecords(records, query);
+  const labels = providerLabelMap(statuses);
+  const selected = selectRecords(records, query, labels);
   const period = query.period as UsagePeriod;
   const start = periodStart(period, now);
   const end = now.getTime();
@@ -132,7 +156,7 @@ export function buildDashboardData(
     .sort((left, right) => right.endedAt.localeCompare(left.endedAt));
 
   const facets = DIMENSIONS.reduce((accumulator, dimension) => {
-    const scoped = selectRecords(records, withoutDimension(query, dimension));
+    const scoped = selectRecords(records, withoutDimension(query, dimension), labels);
     accumulator[dimension] = rowsFor(summarize(scoped, statuses, period, now), dimension);
     return accumulator;
   }, {} as FacetRows);

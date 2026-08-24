@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ProviderStatus, UsageRecord } from "../src/domain/usage";
+import type { UsageRecord } from "../src/domain/usage";
+import type { ProviderStatus } from "../src/providers/provider";
 import { escapeHtml, renderDashboardHtml, serializeModel } from "../src/views/dashboard/html";
 import { record, segment } from "./helpers/usage";
 import { buildDashboardData } from "../src/views/dashboard/query";
