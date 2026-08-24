@@ -251,6 +251,12 @@
     }
   },
   "scripts": {
+    "prebuild": "node ./scripts/ensure-dependencies.mjs",
+    "precompile": "node ./scripts/ensure-dependencies.mjs",
+    "prelint": "node ./scripts/ensure-dependencies.mjs",
+    "pretest": "node ./scripts/ensure-dependencies.mjs",
+    "pretest:watch": "node ./scripts/ensure-dependencies.mjs",
+    "preformat:check": "node ./scripts/ensure-dependencies.mjs",
     "build": "npm run clean && node ./scripts/build.mjs",
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "compile": "tsc --noEmit && tsc --noEmit -p src/views/dashboard/webview/tsconfig.json && tsc --noEmit -p tsconfig.test.json",
@@ -271,6 +277,7 @@
     "@vscode/vsce": "^3.9.3-5",
     "esbuild": "^0.28.2",
     "eslint": "^9.17.0",
+    "jsdom": "^30.0.1",
     "prettier": "^3.4.2",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.0",

@@ -75,6 +75,8 @@ npm run test
 npm run build
 ```
 
+The development commands automatically install missing declared dependencies before running; `npm install` remains useful for a clean setup.
+
 The build produces two bundles — `dist/extension.js` for the extension host and `dist/webview/dashboard.js` for the panel client — and creates `agentstat-<version>.vsix` at the repository root. `npm run compile` type-checks three projects: the extension host, the webview client against the DOM library (`src/views/dashboard/webview/tsconfig.json`), and the test suite (`tsconfig.test.json`). Each sets `"exclude": []`, because the root config excludes the webview directory and that exclusion is inherited through `extends`.
 
 Press `F5` in VS Code to launch an Extension Development Host. Open the Command Palette and run **Agentstat: Open Dashboard**.
